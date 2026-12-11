@@ -31,6 +31,7 @@ import Testing
     """
     let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
     try config.validate()
+    #expect(!config.syncSpacerSize)
     let item = try #require(config.items.first)
     #expect(item.id == id)
     #expect(item.width == 17.5 && item.height == 20 && item.thickness == 1.5 && item.opacity == 0.65)

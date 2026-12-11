@@ -11,6 +11,7 @@ public enum StatusItemSizing {
     /// length, not the previous saved width: both saved widths can be 24 while
     /// Center has grown the native item to hundreds of points.
     public static func widthToApply(for item: ItemConfiguration, currentWidth: Double) -> Double? {
+        if let width = item.flex?.hiddenWidth { return currentWidth == width ? nil : width }
         guard item.kind != .flexSpacer || item.flex?.isEnabled != true,
               currentWidth != item.width else { return nil }
         return item.width

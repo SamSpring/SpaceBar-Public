@@ -44,6 +44,42 @@ struct MenuBarReadout: Sendable {
         }
         return matches
     }
+
+    /// Confirm actual native-host proxy destruction, rather than treating a
+    /// timeout or an exited app as overflow. Core policy separately requires
+    /// that these objects form the leading prefix behind the exact control.
+    @MainActor func invalidatedOverflowObjects(with after: MenuBarReadout, display: String,
+        excluding identifier: String, matches: [UUID: UUID]) async -> Set<UUID> {
+        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first,
+              !agent.isTerminated else { return [] }
+        let currentOwners = Set(NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.map(\.processIdentifier))
+        let present = Set(after.icons.map(\.id))
+        let missing = icons.filter {
+            $0.displayID == display && $0.identifier != identifier &&
+            $0.bundleID != "com.apple.MenuBarAgent" &&
+            matches[$0.id].map { !present.contains($0) } != false
+        }
+        guard !missing.isEmpty, missing.count <= 8 else { return [] }
+        let candidates = missing.compactMap { icon -> (UUID, MenuBarTarget)? in
+            guard let target = targets[icon.id], currentOwners.contains(target.app.pid) else { return nil }
+            return (icon.id, target)
+        }
+        let hostPID = agent.processIdentifier
+        return await Task.detached { () -> Set<UUID> in
+            var confirmed = Set<UUID>()
+            for (id, target) in candidates {
+                guard !Task.isCancelled else { return [] }
+                var pid: pid_t = 0
+                guard AXUIElementGetPid(target.element, &pid) == .success, pid == hostPID else { continue }
+                AXUIElementSetMessagingTimeout(target.element, 0.1)
+                var role: CFTypeRef?
+                if AXUIElementCopyAttributeValue(target.element, kAXRoleAttribute as CFString, &role) == .invalidUIElement {
+                    confirmed.insert(id)
+                }
+            }
+            return confirmed
+        }.value
+    }
 }
 
 @MainActor

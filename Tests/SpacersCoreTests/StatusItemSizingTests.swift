@@ -65,3 +65,17 @@ import Testing
     #expect(StatusItemSizing.widthToApply(for: item, currentWidth: 510) == nil)
     #expect(item.id == id && item.flex?.minimumGap == limits?.minimumGap && item.flex?.maximumWidth == limits?.maximumWidth)
 }
+@Test func hiddenFlexWidthRoundTripsIndependentlyOfSizingPreferences() throws {
+    var item = ItemConfiguration(kind: .flexSpacer)
+    item.width = 260
+    item.flex?.isEnabled = true
+    item.flex?.minimumGap = 18
+    item.flex?.hiddenWidth = 584
+    let decoded = try JSONDecoder().decode(ItemConfiguration.self, from: JSONEncoder().encode(item))
+    try decoded.validate()
+    #expect(decoded == item)
+    #expect(StatusItemSizing.widthToApply(for: decoded, currentWidth: 260) == 584)
+    #expect(StatusItemSizing.widthToApply(for: decoded, currentWidth: 584) == nil)
+    item.flex?.hiddenWidth = nil
+    #expect(StatusItemSizing.widthToApply(for: item, currentWidth: 584) == nil)
+}

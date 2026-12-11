@@ -4,10 +4,12 @@ import SpacersCore
 @MainActor
 final class TrackingSlider: NSSlider {
     private(set) var isTracking = false
+    var onTrackingBegan: (() -> Void)?
     var onTrackingEnded: (() -> Void)?
 
     override func mouseDown(with event: NSEvent) {
         isTracking = true
+        onTrackingBegan?()
         super.mouseDown(with: event)
         isTracking = false
         onTrackingEnded?()
@@ -193,7 +195,9 @@ final class MenuMasterDividerView: NSView {
 final class MenuDimensionView: NSView {
     init(item: ItemConfiguration, dimension: ItemDimension, owner: AppDelegate) {
         super.init(frame: NSRect(x: 0, y: 0, width: 306, height: 58))
-        let label = NSTextField(labelWithString: dimension.title)
+        let title = owner.configuration.syncSpacerSize && item.kind == .spacer && dimension == .width
+            ? "All Spacer Widths" : dimension.title
+        let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 12, weight: .medium)
         let control = DimensionControl(item: item, dimension: dimension, owner: owner, fixedSliderWidth: 166)
         let stack = NSStackView(views: [label, control])

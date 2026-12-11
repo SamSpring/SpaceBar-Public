@@ -45,20 +45,50 @@ public enum FlexNativeOverflow {
 
     public static func verifyGrowth(originalLength: Double, requestedLength: Double,
         before: LayoutIcon, after: LayoutIcon?, othersBefore: [LayoutIcon], othersAfter: [LayoutIcon],
-        matches: [UUID: UUID]) -> FlexResizeResult {
+        matches: [UUID: UUID], invalidatedOverflowObjects: Set<UUID> = []) -> FlexResizeResult {
         guard let after, after.displayID == before.displayID,
               originalLength.isFinite, requestedLength.isFinite, requestedLength > originalLength,
               abs(after.width - before.width - requestedLength + originalLength) <= 2,
               abs(after.left + after.width - before.left - before.width) <= 2,
               let oldView = view(spacer: before, others: othersBefore),
               let newView = view(spacer: after, others: othersAfter),
-              oldView.control != nil || newView.control != nil else { return .retry }
-        let old = othersBefore.filter { $0.id != oldView.control }.sorted { $0.left < $1.left }
+              oldView.control != nil || newView.control != nil || !invalidatedOverflowObjects.isEmpty else { return .retry }
+        let oldAll = othersBefore.filter { $0.id != oldView.control }.sorted { $0.left < $1.left }
         let new = othersAfter.filter { $0.id != newView.control }.sorted { $0.left < $1.left }
         let newByID = Dictionary(uniqueKeysWithValues: new.map { ($0.id, $0) })
+        let missing = oldAll.filter { matches[$0.id].flatMap { newByID[$0] } == nil }
+        if !missing.isEmpty {
+            // macOS may destroy the proxies for an entire leading overflow
+            // prefix, recreating them only when room returns. The adapter must
+            // confirm invalid native-host handles while their owners stay live.
+            // Never infer this from a missing item or matching geometry alone.
+            guard Set(missing.map(\.id)) == invalidatedOverflowObjects,
+                  missing.count <= 8,
+                  oldAll.prefix(missing.count).map(\.id) == missing.map(\.id) else { return .retry }
+            let hiddenBoundary: Double
+            if let controlID = newView.control {
+                guard let control = othersAfter.first(where: { $0.id == controlID }),
+                      control.identifier == "menu-bar-overflow-indicator" else { return .retry }
+                hiddenBoundary = control.left + control.width
+            } else {
+                // The native host can omit the control too. Both views must
+                // then be coherent, and only an explicitly invalidated prefix
+                // wholly before the first retained object may disappear.
+                guard oldView.control == nil, let first = new.first else { return .retry }
+                hiddenBoundary = first.left
+            }
+            let growth = requestedLength - originalLength
+            guard missing.allSatisfy({
+                $0.bundleID != "com.apple.MenuBarAgent" &&
+                $0.left + $0.width <= before.left + 1 &&
+                $0.left + $0.width - growth <= hiddenBoundary + 2
+            }) else { return .retry }
+        } else if !invalidatedOverflowObjects.isEmpty { return .retry }
+        let old = oldAll.filter { !invalidatedOverflowObjects.contains($0.id) }
         let destinations = old.compactMap { matches[$0.id] }
         // Every pre-existing object must be accounted for, including hidden
-        // anonymous objects. Only the native overflow control may appear/go.
+        // anonymous objects, except the separately proven invalidated leading
+        // overflow prefix above. Only the native control may otherwise appear/go.
         guard !old.isEmpty, old.count == new.count, destinations.count == old.count,
               Set(destinations).count == old.count, Set(destinations) == Set(newByID.keys) else { return .retry }
         var paired: [UUID: LayoutIcon] = [:]

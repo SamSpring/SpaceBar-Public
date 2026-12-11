@@ -1,3 +1,21 @@
+# SpaceBar 2.5.0 — simpler Settings and easier spacer control
+
+- Find everything in compact **Items**, **Layouts**, and **General** Settings pages. The window adjusts to each page, and long item lists scroll.
+- **Clone** a standard spacer, or use **Sync spacer size** to adjust their widths together.
+- See added, cloned, edited and deleted spacers update immediately in Settings, including when macOS has hidden their menu bar icons.
+- **Hide** and **Show** the existing flex spacer while keeping its identity, width and centering preferences.
+- Improve flex centering when macOS changes hidden overflow icons, and prevent an older automatic adjustment from undoing a manual edit.
+- Use **Send Feedback…** in General to report a problem or suggest an improvement on GitHub.
+- Support SpaceBar with an optional **Star on GitHub** beside the coffee link. A star helps other people discover the app.
+
+Your existing items, settings and named layouts remain compatible. Updates are manual; automatic checks and downloads remain off.
+
+macOS controls menu bar placement and capacity. Hidden icons' internal order cannot be verified. Optional layout backup and restore remains **Experimental**; missing or disabled icons cannot be restored. Overnight sleep/wake and every hardware configuration have not been fully validated.
+
+Apple silicon · macOS 27.0 or later. Copyright © 2026 Samuel Aviv / SamSpring. MIT license.
+
+---
+
 # SpaceBar 2.4.2 — flex fallback and optional support
 
 - Collapse the flex spacer to a temporary 1 pt when right-hand icons reach or cross the display center, while keeping Center enabled and your normal minimum gap saved. macOS adds its own small item padding.

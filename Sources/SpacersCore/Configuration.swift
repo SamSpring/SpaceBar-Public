@@ -105,7 +105,26 @@ public struct ItemConfiguration: Codable, Equatable, Identifiable, Sendable {
 public struct Configuration: Codable, Equatable, Sendable {
     public var version: Int = 1
     public var items: [ItemConfiguration]
+    public var syncSpacerSize = false
     public init(items: [ItemConfiguration] = []) { self.items = items }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, items, syncSpacerSize
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        version = try values.decode(Int.self, forKey: .version)
+        items = try values.decode([ItemConfiguration].self, forKey: .items)
+        syncSpacerSize = try values.decodeIfPresent(Bool.self, forKey: .syncSpacerSize) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(version, forKey: .version)
+        try values.encode(items, forKey: .items)
+        if syncSpacerSize { try values.encode(true, forKey: .syncSpacerSize) }
+    }
 
     public func validate() throws {
         guard (1...2).contains(version) else { throw ConfigurationError.unsupportedVersion(version) }

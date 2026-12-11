@@ -33,12 +33,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
     var terminationRequested = false
     private(set) var startupError: String?
     private(set) var previewingID: UUID?
+    private var previewedItemIDs: Set<UUID> = []
     private var previewingFlexWidth: Double?
     private(set) var isShowingAll = false
     private(set) var previewingDividerDimension: ItemDimension?
     var previewingDividers: Bool { previewingDividerDimension != nil }
     private(set) var saveError: String?
+    private var spacerEditMessage: String?
     var isUITest: Bool { Bundle.main.bundleIdentifier?.hasSuffix(".UITests") == true }
+    private var testsSpacerEdits: Bool {
+        isUITest && CommandLine.arguments.contains("--test-spacer-edits") && CommandLine.arguments.contains("--test-store")
+    }
 #if SPACEBAR_LOCAL_DIAGNOSTICS
     private var localDiagnosticSignal: DispatchSourceSignal?
 
@@ -81,7 +86,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
             loadFailed = true
             startupError = "Your saved items could not be loaded. The file has been kept unchanged.\n\(error.localizedDescription)"
         }
-        for item in configuration.items { controllers[item.id] = StatusItemController(configuration: item, owner: self) }
+        if testsSpacerEdits {
+            let window = ManagementWindow(owner: self)
+            management = window
+            window.refresh()
+            runSpacerEditSmokeTest(in: window)
+            return
+        }
+        for item in configuration.items { registerStatusItem(item) }
         flexCoordinator.configurationChanged()
         if firstLaunch || configuration.items.isEmpty || startupError != nil { showManagement() }
         if !isUITest, startupError == nil,
@@ -200,6 +212,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
         let addFlex = menu.addAction("Add Flex Spacer") { [weak self] in self?.add(.flexSpacer) }
         addFlex.isEnabled = !configuration.items.contains { $0.kind == .flexSpacer }
         menu.addItem(.separator())
+        if item.kind == .spacer {
+            let clone = menu.addAction("Clone Spacer") { [weak self] in self?.cloneSpacer(id) }
+            clone.isEnabled = !loadFailed && !layoutManager.isBusy
+        }
         menu.addAction("Remove This \(item.kind.title)") { [weak self] in self?.remove(id) }
         menu.addItem(.separator())
         menu.addNote(saveStatus)
@@ -254,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
         if startupError != nil { return "Saved settings need attention" }
         if isPreviewing { return "Previewing — saves when you release" }
         if saveError != nil { return "Change could not be saved" }
-        return "Spacers saved"
+        return spacerEditMessage.map { "\($0) Spacers saved" } ?? "Spacers saved"
     }
 
     var allItemsHighlighted: Bool {
@@ -305,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
     }
 
     @discardableResult
-    func commit(_ next: Configuration) -> Bool {
+    func commit(_ next: Configuration, updating itemIDs: [UUID] = []) -> Bool {
         guard !layoutManager.isBusy || applyingSnapshot else { return false }
         guard !loadFailed else {
             showError("The saved file needs attention.", detail: "Open the settings folder from Manage Items, keep a copy, then repair or move configuration.json and reopen the app. Your original file has not been overwritten.")
@@ -314,11 +330,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
         do {
             // Save first; a failed disk write never silently changes the running items.
             try store.save(next)
+            let itemsToUpdate = previewedItemIDs.union(itemIDs)
             configuration = next
             previewingID = nil
+            previewedItemIDs.removeAll()
             previewingFlexWidth = nil
             previewingDividerDimension = nil
             saveError = nil
+            spacerEditMessage = nil
+            for item in next.items where itemsToUpdate.contains(item.id) {
+                controllers[item.id]?.update(item)
+            }
             flexCoordinator.configurationChanged()
             return true
         } catch {
@@ -335,38 +357,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
         var item = ItemConfiguration(kind: kind)
         if kind == .divider, let opacity = commonDividerOpacity { item.opacity = opacity }
         if kind == .divider, let height = commonDividerHeight { item.height = height }
-        item.isHighlighted = false
+        return appendItem(item)
+    }
+
+    func cloneSpacer(_ id: UUID) {
+        guard let source = configuration.items.first(where: { $0.id == id && $0.kind == .spacer }) else { return }
+        var copy = ItemConfiguration(kind: .spacer)
+        copy.width = source.width
+        copy.height = source.height
+        copy.thickness = source.thickness
+        copy.opacity = source.opacity
+        _ = appendItem(copy)
+    }
+
+    private func appendItem(_ requested: ItemConfiguration) -> UUID? {
+        var item = requested
+        if item.kind == .spacer, configuration.syncSpacerSize,
+           let first = configuration.items.first(where: { $0.kind == .spacer }) {
+            item.width = first.width
+        }
         var next = configuration
-        if kind == .flexSpacer { next.version = 2 }
+        if item.kind == .flexSpacer { next.version = 2 }
         next.items.append(item)
         guard commit(next) else { return nil }
-        controllers[item.id] = StatusItemController(configuration: item, owner: self)
+        registerStatusItem(item)
+        if item.kind == .spacer { spacerEditMessage = "Spacer \(number(for: item.id)) added." }
         management?.refresh()
+        if item.kind == .spacer { management?.revealSpacer(item.id) }
         return item.id
     }
 
+    private func registerStatusItem(_ item: ItemConfiguration) {
+        // The offscreen Settings test must never add icons to the real menu bar.
+        guard !testsSpacerEdits else { return }
+        controllers[item.id] = StatusItemController(configuration: item, owner: self)
+    }
+
+    func setSpacerSizeSync(_ enabled: Bool) {
+        guard configuration.syncSpacerSize != enabled else { return }
+        var next = configuration
+        next.syncSpacerSize = enabled
+        var resized: [UUID] = []
+        if enabled, let first = next.items.first(where: { $0.kind == .spacer }) {
+            for index in next.items.indices where next.items[index].kind == .spacer && next.items[index].width != first.width {
+                next.items[index].width = first.width
+                resized.append(next.items[index].id)
+            }
+        }
+        if commit(next, updating: resized) { management?.refresh() }
+    }
+
+    private func resizeIndices(for id: UUID, dimension: ItemDimension) -> [Int] {
+        guard let index = configuration.items.firstIndex(where: { $0.id == id }) else { return [] }
+        if configuration.syncSpacerSize && dimension == .width && configuration.items[index].kind == .spacer {
+            return configuration.items.indices.filter { configuration.items[$0].kind == .spacer }
+        }
+        return [index]
+    }
+
     func set(_ dimension: ItemDimension, value: Double, for id: UUID) {
-        guard var item = configuration.items.first(where: { $0.id == id }) else { return }
-        item[dimension] = value
-        if !update(item) { cancelPreview(for: id) }
+        let indices = resizeIndices(for: id, dimension: dimension)
+        guard !indices.isEmpty else { return }
+        var next = configuration
+        for index in indices { next.items[index][dimension] = value }
+        guard commit(next, updating: indices.map({ next.items[$0].id })) else {
+            cancelPreview(for: id)
+            return
+        }
+        management?.refresh()
     }
 
     func preview(_ dimension: ItemDimension, value: Double, for id: UUID) {
-        guard !loadFailed, !layoutManager.isBusy, var item = configuration.items.first(where: { $0.id == id }) else { return }
+        guard !loadFailed, !layoutManager.isBusy, dimension.range.contains(value) else { return }
+        let indices = resizeIndices(for: id, dimension: dimension)
+        guard !indices.isEmpty else { return }
         if previewingDividers { cancelDividerPreview() }
         if let previous = previewingID, previous != id { cancelPreview(for: previous) }
-        item[dimension] = value
         previewingID = id
-        controllers[id]?.update(item)
+        let previewed = indices.map { index in
+            var item = configuration.items[index]
+            item[dimension] = value
+            previewedItemIDs.insert(item.id)
+            controllers[item.id]?.update(item)
+            return item
+        }
+        management?.refreshSpacerWidths(previewed)
         management?.refreshSaveStatus()
     }
 
     func cancelPreview(for id: UUID) {
         guard previewingID == id else { return }
         let originalFlexWidth = previewingFlexWidth
+        let itemsToRestore = previewedItemIDs.union([id])
         previewingID = nil
+        previewedItemIDs.removeAll()
         previewingFlexWidth = nil
-        if let item = configuration.items.first(where: { $0.id == id }) { controllers[id]?.update(item) }
+        for item in configuration.items where itemsToRestore.contains(item.id) { controllers[item.id]?.update(item) }
         if let originalFlexWidth { controllers[id]?.applyFlexWidth(originalFlexWidth) }
         management?.refresh()
     }
@@ -433,20 +519,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
     }
 
     func remove(_ id: UUID) {
+        guard let removed = configuration.items.first(where: { $0.id == id }) else { return }
+        let removedNumber = number(for: id)
         var next = configuration
         next.items.removeAll { $0.id == id }
         guard commit(next) else { return }
         controllers.removeValue(forKey: id)?.remove()
         // Row numbers can shift after a removal; update images on the same items.
-        for item in configuration.items { controllers[item.id]?.update(item) }
+        for controller in controllers.values { controller.refreshAppearance() }
+        if removed.kind == .spacer { spacerEditMessage = "Spacer \(removedNumber) deleted." }
         management?.refresh()
         if configuration.items.isEmpty { showManagement() }
     }
 
-    func showManagement() {
+    func showManagement() { showManagement(page: nil) }
+
+    func showManagement(page: SettingsPage?) {
         if management == nil { management = ManagementWindow(owner: self) }
         NSApp.setActivationPolicy(.regular)
         management?.refresh()
+        if let page { management?.selectPage(page) }
         management?.showWindow(nil)
         management?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -472,8 +564,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
 
     func refreshFeatureUI() { management?.refresh() }
 
+    func toggleFlexVisibility(_ id: UUID) {
+        guard !layoutManager.isBusy, !flexCoordinator.isAdjusting,
+              var item = configuration.items.first(where: { $0.id == id }), var settings = item.flex else { return }
+        flexCoordinator.manualControlRequested()
+        if settings.hiddenWidth == nil {
+            settings.hiddenWidth = controllers[id].map { Double($0.statusItem.length) } ?? item.width
+        } else {
+            settings.hiddenWidth = nil
+        }
+        item.flex = settings
+        _ = update(item)
+    }
+
     func toggleFlex(_ id: UUID) {
-        guard var item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer else { return }
+        guard var item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer,
+              item.flex?.hiddenWidth == nil else { return }
         if item.flex?.isEnabled != true && !MenuBarAccess.isTrusted { layoutManager.explainAccess(); return }
         flexCoordinator.manualControlRequested()
         if item.flex?.isEnabled == true {
@@ -484,7 +590,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
     }
 
     func arrangeFlex(_ id: UUID) {
-        guard var item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer else { return }
+        guard var item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer,
+              item.flex?.hiddenWidth == nil else { return }
         flexCoordinator.manualControlRequested()
         item.flex?.isEnabled = false; item.width = 24; item.isHighlighted = true
         // update saves first and then applies the native width. Refresh the
@@ -509,11 +616,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
 
     func previewFlexLimits(_ id: UUID, minimum: Double, maximum: Double, sizingFromMinimum: Bool) {
         guard !loadFailed, !layoutManager.isBusy,
-              let item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer,
+              let item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer, item.flex?.hiddenWidth == nil,
               minimum.isFinite, maximum.isFinite, (6...3000).contains(minimum),
               (minimum...3000).contains(maximum) else { return }
         if let previous = previewingID, previous != id { cancelPreview(for: previous) }
-        if previewingID != id { previewingFlexWidth = controllers[id].map { Double($0.statusItem.length) } }
+        if previewingID != id {
+            flexCoordinator.manualControlRequested()
+            previewingFlexWidth = controllers[id].map { Double($0.statusItem.length) }
+        }
         // Tracking changes the labels only. Apply one checked size on release;
         // continuous large native resizes can cause macOS to hide/reorder icons.
         previewingID = id
@@ -521,9 +631,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
     }
 
     func setFlexLimits(_ id: UUID, minimum: Double, maximum: Double, sizingFromMinimum: Bool = true) async {
-        guard var item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer else { return }
+        guard var item = configuration.items.first(where: { $0.id == id }), item.kind == .flexSpacer,
+              item.flex?.hiddenWidth == nil else { return }
         guard minimum.isFinite, maximum.isFinite, (6...3000).contains(minimum),
               (minimum...3000).contains(maximum) else { cancelPreview(for: id); return }
+        flexCoordinator.manualControlRequested()
         let original = item
         let originalWidth = controllers[id].map { Double($0.statusItem.length) } ?? item.width
         let isCentering = item.flex?.isEnabled == true
@@ -559,7 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
         for item in saved.items {
             if let controller = controllers[item.id] {
                 controller.update(item)
-                if item.kind == .flexSpacer { controller.applyFlexWidth(item.width) }
+                if item.kind == .flexSpacer && item.flex?.hiddenWidth == nil { controller.applyFlexWidth(item.width) }
             }
             else { controllers[item.id] = StatusItemController(configuration: item, owner: self) }
         }

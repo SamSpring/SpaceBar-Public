@@ -68,8 +68,11 @@ import Testing
     #expect(try Data(contentsOf: store.url) == bytes)
 }
 
-@Test func bothSupportButtonsUseTheApprovedOptionalKoFiDestination() {
+@Test func supportLinksUseTheApprovedOptionalDestinations() {
     #expect(SpaceBarSupport.url.absoluteString == "https://ko-fi.com/samspring")
     #expect(SpaceBarSupport.url.scheme == "https")
     #expect(SpaceBarSupport.buttonTitle == "Buy me a coffee")
+    #expect(SpaceBarSupport.githubURL.absoluteString == "https://github.com/SamSpring/SpaceBar-Public")
+    #expect(SpaceBarSupport.githubURL.scheme == "https")
+    #expect(SpaceBarSupport.starButtonTitle == "Star on GitHub")
 }

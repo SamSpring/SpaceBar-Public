@@ -43,7 +43,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     init(configuration: ItemConfiguration, owner: AppDelegate) {
         self.configuration = configuration
         self.owner = owner
-        statusItem = NSStatusBar.system.statusItem(withLength: configuration.width)
+        statusItem = NSStatusBar.system.statusItem(withLength: configuration.flex?.hiddenWidth ?? configuration.width)
         super.init()
         statusItem.autosaveName = configuration.autosaveName
         // Reordering is native. Removal happens through the item's menu, so a
@@ -61,6 +61,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.configuration = configuration
         if let width = StatusItemSizing.widthToApply(for: configuration, currentWidth: statusItem.length) {
             statusItem.length = width
+        }
+        if configuration.kind == .flexSpacer {
+            let visible = configuration.flex?.hiddenWidth == nil
+            if statusItem.isVisible != visible { statusItem.isVisible = visible }
         }
         render()
     }

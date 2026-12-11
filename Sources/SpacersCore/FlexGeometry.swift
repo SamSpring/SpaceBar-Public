@@ -9,12 +9,16 @@ public struct FlexSettings: Codable, Equatable, Sendable {
     // Keep it for compatible snapshots; only this distinct field sets the floor.
     public var minimumGap: Double?
     public var allowsLeftOverflow: Bool?
+    // A hidden flex spacer retains its last native width separately from its
+    // saved sizing preferences. Older configurations have no hidden width.
+    public var hiddenWidth: Double?
     public var centeringMinimumWidth: Double { minimumGap ?? 6 }
     public init() {}
     public func validate() throws {
         guard minimumWidth.isFinite, maximumWidth.isFinite,
               (6...3000).contains(minimumWidth), (minimumWidth...3000).contains(maximumWidth),
-              centeringMinimumWidth.isFinite, (6...maximumWidth).contains(centeringMinimumWidth) else {
+              centeringMinimumWidth.isFinite, (6...maximumWidth).contains(centeringMinimumWidth),
+              hiddenWidth.map({ (1...3000).contains($0) }) ?? true else {
             throw ConfigurationError.invalidValue("Flex gap limits")
         }
     }
@@ -262,7 +266,13 @@ public enum FlexResizeSafety {
             guard sources.count == 1, destinations.count == 1, targetCounts[destination] == 1,
                   let i = sources.first, let j = destinations.first,
                   old[i].bundleID == new[j].bundleID, old[i].displayID == new[j].displayID else { continue }
-            let temporaryID = "SpaceBar.Resize.\(source.uuidString)"
+            // Retain the system control's semantic identity only when BOTH
+            // native reads identify it and the adapter verified the same AX
+            // object/owner. Geometry alone must never grant this exception.
+            let isOverflow = old[i].bundleID == "com.apple.MenuBarAgent" &&
+                old[i].identifier == "menu-bar-overflow-indicator" &&
+                new[j].identifier == "menu-bar-overflow-indicator"
+            let temporaryID = isOverflow ? "SpaceBar.Resize.Overflow.\(source.uuidString)" : "SpaceBar.Resize.\(source.uuidString)"
             old[i].identifier = temporaryID; new[j].identifier = temporaryID
         }
         return (old, new)
@@ -290,6 +300,9 @@ public enum FlexResizeSafety {
         let orderPreserved = signature(othersBefore) == signature(othersAfter) ||
             visibleItemsPreserved(before: othersBefore, after: othersAfter)
         guard orderPreserved else {
+            if let overflow = FlexOverflowIndicator.verifyRelocation(originalLength: originalLength,
+                requestedLength: requestedLength, before: before, after: after,
+                othersBefore: othersBefore, othersAfter: othersAfter) { return overflow }
             return environmentChangedWithoutReordering(before: othersBefore, after: othersAfter)
                 ? .retry : .unsafeOrder
         }

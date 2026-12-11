@@ -34,10 +34,12 @@ final class FlexSpacerCoordinator: NSObject {
     private var resizeRequiresRecovery = false
     private var resizeRetryStatus = "Waiting for safe room or settled positions. Center remains on and will retry automatically."
     private var delayedVerificationCount = 0
+    private var resizeOwnership = FlexResizeOwnership()
 #if SPACEBAR_LOCAL_DIAGNOSTICS
     private var lastCapacityDetails: [String: Any] = [:]
     private var lastResizeDetails: [String: Any] = [:]
     private var lastAppliedResizeDetails: [String: Any] = [:]
+    private var recentResizeDetails: [[String: Any]] = []
 #endif
     private(set) var completedObservationCount = 0
     var isMonitoring: Bool { timer?.isValid == true }
@@ -45,7 +47,7 @@ final class FlexSpacerCoordinator: NSObject {
     private var canMonitor: Bool { !systemSleeping && !displaySleeping && !sessionInactive }
     private(set) var lastFrame: CGRect?
     private(set) var lastScreen: LayoutScreen?
-    private(set) var status = "Add a flex spacer to keep a gap centered."
+    private(set) var status = ""
 
     init(owner: AppDelegate) {
         self.owner = owner
@@ -63,7 +65,14 @@ final class FlexSpacerCoordinator: NSObject {
     }
 
     func configurationChanged() {
-        let enabled = owner?.configuration.items.contains { $0.kind == .flexSpacer && $0.flex?.isEnabled == true } == true
+        let item = owner?.configuration.items.first { $0.kind == .flexSpacer }
+        if item?.flex?.hiddenWidth != nil {
+            stopMonitoring()
+            lastFrame = nil; lastScreen = nil; availableWidth = nil
+            publish("Hidden from the menu bar. Use Show Flex Spacer to bring it back.")
+            return
+        }
+        let enabled = item?.flex?.isEnabled == true
         if enabled && canMonitor && timer == nil {
             // AppKit does not promise notifications for every system-side status
             // item move. Center is ongoing user-requested work: keep its timer
@@ -80,7 +89,7 @@ final class FlexSpacerCoordinator: NSObject {
         if !enabled {
             recovery.reset()
             retryNotBefore = nil
-            if let item = owner?.configuration.items.first(where: { $0.kind == .flexSpacer }) {
+            if let item {
                 let reason = safetyPause?.id == item.id ? safetyPause?.message : nil
                 publish(reason ?? "Paused at \(Int(owner?.controllers[item.id].map { Double($0.statusItem.length) } ?? item.width)) pt. Use Center to follow icons; Arrange if hidden.")
             }
@@ -98,14 +107,29 @@ final class FlexSpacerCoordinator: NSObject {
         monitoringActivity = nil
         measurementGeneration += 1
         readingTask?.cancel(); readingTask = nil; reading = false
+        cancelActiveResize()
     }
 
     func manualControlRequested() {
+        // Revoke old native writes before slider tracking or Arrange begins.
+        // Canceling a Task alone is insufficient: its delayed verification can
+        // otherwise resume and restore its old width during the new gesture.
+        measurementGeneration += 1
+        readingTask?.cancel(); readingTask = nil; reading = false
+        cancelActiveResize()
         safetyPause = nil
         retryNotBefore = nil
         recovery.reset()
         recordedResizeFailure = false
         nativeLimits.removeAll()
+    }
+
+    private func cancelActiveResize() {
+        let active = resizeOwnership.current
+        let controller = active.flatMap { owner?.controllers[$0.itemID] }
+        if let rollback = resizeOwnership.cancel(currentWidth: controller.map { Double($0.statusItem.length) }) {
+            controller?.applyFlexWidth(rollback.originalWidth)
+        }
     }
 
 #if SPACEBAR_LOCAL_DIAGNOSTICS
@@ -131,6 +155,7 @@ final class FlexSpacerCoordinator: NSObject {
         value["capacityCheck"] = lastCapacityDetails
         value["lastResize"] = lastResizeDetails
         value["lastAppliedResize"] = lastAppliedResizeDetails
+        value["recentResizes"] = recentResizeDetails
         if let item { value["runtimeWidth"] = owner.controllers[item.id].map { Double($0.statusItem.length) } }
         if let lastFrame { value["frame"] = [Double(lastFrame.minX), Double(lastFrame.minY), Double(lastFrame.width), Double(lastFrame.height)] }
         if let lastScreen { value["displayCenter"] = Double(lastScreen.bounds.midX) }
@@ -186,14 +211,16 @@ final class FlexSpacerCoordinator: NSObject {
         }
     }
 
-    private(set) var isAdjusting = false
+    var isAdjusting: Bool { resizeOwnership.current != nil }
 
     /// No dragging or active width probes. Missing/ambiguous geometry refuses
     /// growth; shrinking remains available to recover an oversized hidden item.
-    func resizeSafely(_ id: UUID, to width: Double) async -> FlexResizeResult {
+    func resizeSafely(_ id: UUID, to width: Double, automatic: Bool = false) async -> FlexResizeResult {
         resizeRetryStatus = "Waiting for safe room or settled positions. Center remains on and will retry automatically."
         guard !isAdjusting, let owner, let controller = owner.controllers[id],
-              width.isFinite, (1...3000).contains(width), !owner.layoutManager.isBusy else { return .retry }
+              controller.configuration.flex?.hiddenWidth == nil,
+              width.isFinite, (1...3000).contains(width), !owner.layoutManager.isBusy,
+              !automatic || !owner.isPreviewing else { return .retry }
         resizeRequiresRecovery = false
         defer { if owner.isUITest { print("QA resize \(width) pt: \(status)") } }
         let original = Double(controller.statusItem.length)
@@ -201,14 +228,34 @@ final class FlexSpacerCoordinator: NSObject {
         let started = Date()
         var diagnosticResult = "waiting"
         var overflowHiddenCount = 0
+        var verificationDetails: [[String: Any]] = []
+        let startingFrame = lastFrame
+        let startingCenter = lastScreen.map { Double($0.bounds.midX) }
         defer {
             lastResizeDetails = ["original": original, "requested": width,
                 "result": diagnosticResult, "overflowHiddenCount": overflowHiddenCount,
-                "elapsedMilliseconds": Date().timeIntervalSince(started) * 1000]
+                "elapsedMilliseconds": Date().timeIntervalSince(started) * 1000,
+                "verification": verificationDetails]
             if diagnosticResult == "applied" { lastAppliedResizeDetails = lastResizeDetails }
+            var recent = lastResizeDetails
+            recent["time"] = ISO8601DateFormatter().string(from: Date())
+            recent["previewing"] = owner.isPreviewing
+            recent["source"] = automatic ? "center" : "manual"
+            recent["runtimeWidthAfter"] = Double(controller.statusItem.length)
+            if let startingFrame {
+                recent["observedFrame"] = [Double(startingFrame.minX), Double(startingFrame.width)]
+            }
+            if let startingCenter { recent["displayCenter"] = startingCenter }
+            recentResizeDetails.append(recent)
+            if recentResizeDetails.count > 32 { recentResizeDetails.removeFirst(recentResizeDetails.count - 32) }
         }
 #endif
-        if abs(original - width) < 0.5 { return .applied }
+        if abs(original - width) < 0.5 {
+#if SPACEBAR_LOCAL_DIAGNOSTICS
+            diagnosticResult = "unchanged"
+#endif
+            return .applied
+        }
         if width < original {
             controller.applyFlexWidth(width)
 #if SPACEBAR_LOCAL_DIAGNOSTICS
@@ -221,11 +268,20 @@ final class FlexSpacerCoordinator: NSObject {
             publish("Growth needs Accessibility to check available room. Open Accessibility Settings below; shrinking and Arrange still work.")
             return .retry
         }
-        isAdjusting = true
-        defer { isAdjusting = false; owner.refreshFeatureUI() }
+        guard let ticket = resizeOwnership.begin(itemID: id, original: original, target: width) else { return .retry }
+        defer {
+            if resizeOwnership.finish(ticket) { owner.refreshFeatureUI() }
+        }
         let saved = owner.configuration
         let allowsOverflow = saved.items.first(where: { $0.id == id })?.flex?.allowsLeftOverflow == true
-        guard let room = await availableRoom(for: id) else {
+        let measuredRoom = await availableRoom(for: id)
+        guard resizeOwnership.owns(ticket), !Task.isCancelled else {
+#if SPACEBAR_LOCAL_DIAGNOSTICS
+            diagnosticResult = "superseded"
+#endif
+            return .retry
+        }
+        guard let room = measuredRoom else {
             availableWidth = nil
             publish("Cannot check this spacer’s room safely. Use Arrange, ⌘-drag it into view, then try again.")
             return .retry
@@ -251,11 +307,12 @@ final class FlexSpacerCoordinator: NSObject {
             publish("Waiting for the current interaction to finish. Center will retry automatically.")
             return .retry
         }
+        resizeOwnership.markStaged(ticket)
         controller.applyFlexWidth(width)
         resizeRequiresRecovery = true
         // Verify the native host after the single resize. Native overflow is
         // allowed only by the user's explicit preference and a separate check
-        // retaining every native object and the remaining visible order.
+        // retaining visible order and accounting for native proxy invalidation.
         // A proven change in
         // other icons may retry after settling; actual reordering still pauses.
         // MenuBarAgent can replace a proxy when its width changes. Rebind by
@@ -268,13 +325,35 @@ final class FlexSpacerCoordinator: NSObject {
         var previousBoundary: Double?
         var confirmedBoundary: Double?
         var verificationReads = 0
+        var previousInvalidations: Set<UUID>?
         // Re-read the SAME requested size; never probe by applying more sizes.
         // Native animations can temporarily overlap items at the 180 ms mark.
-        for delay in [180, 180, 300, 400] {
+        for (index, delay) in [180, 180, 300, 400, 200].enumerated() {
+            // One bounded extra read is only for a removal first confirmed at
+            // the final normal check; no further native size is applied.
+            if index == 4 && previousInvalidations == nil { break }
             try? await Task.sleep(for: .milliseconds(delay))
+            guard resizeOwnership.owns(ticket) else {
+#if SPACEBAR_LOCAL_DIAGNOSTICS
+                diagnosticResult = "superseded"
+#endif
+                return .retry
+            }
             if Task.isCancelled { break }
             await owner.menuGeometry.resolveOwnItems(ids: [id])
+            guard resizeOwnership.owns(ticket) else {
+#if SPACEBAR_LOCAL_DIAGNOSTICS
+                diagnosticResult = "superseded"
+#endif
+                return .retry
+            }
             after = await owner.menuGeometry.read(apps: apps, screens: screens)
+            guard resizeOwnership.owns(ticket) else {
+#if SPACEBAR_LOCAL_DIAGNOSTICS
+                diagnosticResult = "superseded"
+#endif
+                return .retry
+            }
             verificationReads += 1
             guard owner.configuration == saved, owner.controllers[id] === controller else { break }
             guard NSWorkspace.shared.menuBarOwningApplication?.processIdentifier == context.menuOwner else {
@@ -288,15 +367,28 @@ final class FlexSpacerCoordinator: NSObject {
             result = FlexResizeSafety.verifyGrowth(originalLength: original, requestedLength: width,
                 before: icon, after: resized, othersBefore: comparison.before, othersAfter: comparison.after)
             if result == .retry, allowsOverflow {
+                let matches = before.proxyMatches(with: after, display: icon.displayID, excluding: identifier)
+                let invalidated = await before.invalidatedOverflowObjects(with: after, display: icon.displayID,
+                    excluding: identifier, matches: matches)
+                guard resizeOwnership.owns(ticket), !Task.isCancelled else { return .retry }
                 result = FlexNativeOverflow.verifyGrowth(originalLength: original, requestedLength: width,
                     before: icon, after: resized,
                     othersBefore: before.icons.filter { $0.displayID == icon.displayID && $0.identifier != identifier },
                     othersAfter: after.icons.filter { $0.displayID == icon.displayID && $0.identifier != identifier },
-                    matches: before.proxyMatches(with: after, display: icon.displayID, excluding: identifier))
+                    matches: matches, invalidatedOverflowObjects: invalidated)
+                if result == .applied, !invalidated.isEmpty {
+                    // Native removal must be proven in two independent full
+                    // comparisons of the same requested size, never one read.
+                    if previousInvalidations != invalidated { result = .retry }
+                    previousInvalidations = invalidated
+                } else { previousInvalidations = nil }
 #if SPACEBAR_LOCAL_DIAGNOSTICS
+                verificationDetails.append(["read": verificationReads, "beforeCount": before.icons.count,
+                    "afterCount": after.icons.count, "invalidatedCount": invalidated.count,
+                    "decision": String(describing: result)])
                 if result == .applied, let resized {
                     overflowHiddenCount = FlexNativeOverflow.hiddenCount(spacer: resized,
-                        others: after.icons.filter { $0.displayID == icon.displayID && $0.identifier != identifier })
+                        others: after.icons.filter { $0.displayID == icon.displayID && $0.identifier != identifier }) + invalidated.count
                 }
 #endif
             }
@@ -308,6 +400,7 @@ final class FlexSpacerCoordinator: NSObject {
             previousBoundary = boundary
             if result == .applied || NSEvent.pressedMouseButtons != 0 { break }
         }
+        guard resizeOwnership.owns(ticket) else { return .retry }
         guard owner.configuration == saved, owner.controllers[id] === controller else {
             // Another edit may arrive during verification. Revert our runtime
             // change only when no newer width/Arrange action replaced it.
@@ -375,6 +468,7 @@ final class FlexSpacerCoordinator: NSObject {
             readout.icons.map { icon in
                 ["bundleID": icon.bundleID, "displayID": icon.displayID,
                  "frame": [icon.left, icon.top, icon.width, icon.height],
+                 "nativeOverflowIndicator": icon.bundleID == "com.apple.MenuBarAgent" && icon.identifier == "menu-bar-overflow-indicator",
                  "proxyToken": icon.id.uuidString]
             }
         }
@@ -489,8 +583,9 @@ final class FlexSpacerCoordinator: NSObject {
     /// Read only while Settings is visible. Never resize an item to estimate room.
     func refreshAvailableRoom() {
         guard canMonitor, !reading, !isAdjusting, let owner, owner.isManagementVisible,
-              !owner.layoutManager.isBusy,
+              !owner.layoutManager.isBusy, !owner.isPreviewing,
               let item = owner.configuration.items.first(where: { $0.kind == .flexSpacer }),
+              item.flex?.hiddenWidth == nil,
               let controller = owner.controllers[item.id] else { return }
         reading = true
         let generation = measurementGeneration
@@ -510,10 +605,11 @@ final class FlexSpacerCoordinator: NSObject {
 
     func rebalance() {
         guard let owner, let item = owner.configuration.items.first(where: { $0.kind == .flexSpacer }),
-              let settings = item.flex, let controller = owner.controllers[item.id] else {
+              let settings = item.flex else {
             publish("Add a flex spacer to keep a gap centered."); return
         }
-        guard settings.isEnabled, canMonitor else { return }
+        guard settings.hiddenWidth == nil, settings.isEnabled, canMonitor,
+              let controller = owner.controllers[item.id] else { return }
         guard !owner.layoutManager.isBusy, !owner.isPreviewing, !isAdjusting,
               NSEvent.pressedMouseButtons == 0, !reading else { return }
         guard MenuBarAccess.isTrusted else {
@@ -564,7 +660,7 @@ final class FlexSpacerCoordinator: NSObject {
                 // recovery gate. Even impossible centering must reclaim room.
                 // Never grow an already-small gap while the center is blocked.
                 if width < Double(controller.statusItem.length) - 0.5 {
-                    guard await resizeSafely(item.id, to: width) == .applied else { return }
+                    guard await resizeSafely(item.id, to: width, automatic: true) == .applied else { return }
                 }
                 guard generation == measurementGeneration, canMonitor, !Task.isCancelled,
                       owner.configuration.items.first(where: { $0.id == item.id }) == item else { return }
@@ -585,7 +681,7 @@ final class FlexSpacerCoordinator: NSObject {
                 publish(resizeRetryStatus); return
             }
             if abs(controller.statusItem.length - width) > 1 {
-                let resize = await resizeSafely(item.id, to: width)
+                let resize = await resizeSafely(item.id, to: width, automatic: true)
                 guard resize == .applied else {
                     if generation == measurementGeneration, canMonitor, !Task.isCancelled,
                        owner.configuration.items.first(where: { $0.id == item.id }) == item {
@@ -644,7 +740,8 @@ final class FlexSpacerRow: NSStackView {
     private let status = NSTextField(wrappingLabelWithString: "")
     private let enable = NSButton(title: "Center", target: nil, action: nil)
     private let arrange = NSButton(title: "Arrange", target: nil, action: nil)
-    private let show = NSButton(title: "Show", target: nil, action: nil)
+    private let show = NSButton(title: "Show Number", target: nil, action: nil)
+    private let visibility = NSButton(title: "Hide Flex Spacer", target: nil, action: nil)
     private let allowOverflow = NSButton(checkboxWithTitle: "Keep centered when left icons overflow", target: nil, action: nil)
     private let minimum = TrackingSlider()
     private let minimumCaption = NSTextField(labelWithString: "Width")
@@ -656,15 +753,16 @@ final class FlexSpacerRow: NSStackView {
     init(item: ItemConfiguration, owner: AppDelegate) {
         id = item.id; self.owner = owner
         super.init(frame: .zero)
-        orientation = .vertical; alignment = .leading; spacing = 8
+        orientation = .vertical; alignment = .leading; spacing = 5
         title.font = .systemFont(ofSize: 13, weight: .medium)
         enable.target = self; enable.action = #selector(toggleEnabled)
         arrange.target = self; arrange.action = #selector(arrangeItem)
         arrange.toolTip = "Pause and shrink this spacer so it is easy to Command-drag into place."
         show.target = self; show.action = #selector(toggleShow)
+        visibility.target = self; visibility.action = #selector(toggleVisibility)
         let remove = NSButton(image: NSImage(systemSymbolName: "trash", accessibilityDescription: "Remove flex spacer")!, target: self, action: #selector(deleteItem))
-        for button in [arrange, enable, show, remove] { button.bezelStyle = .rounded }
-        let heading = NSStackView(views: [title, NSView(), arrange, enable, show, remove])
+        for button in [arrange, enable, show, visibility, remove] { button.bezelStyle = .rounded }
+        let heading = NSStackView(views: [title, NSView(), arrange, enable, show, visibility, remove])
         heading.spacing = 8; addArrangedSubview(heading)
         heading.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         for (label, slider, value) in [("Minimum gap", minimum, minimumLabel), ("Maximum width", maximum, maximumLabel)] {
@@ -681,6 +779,8 @@ final class FlexSpacerRow: NSStackView {
         }
         minimum.toolTip = "Width while paused; the normal minimum gap while Center runs. If right-hand icons cross the display center, the gap temporarily collapses to 1 pt without changing this setting."
         maximum.toolTip = "Caps the spacer width. A higher maximum leaves the width unchanged until more room is needed."
+        minimum.onTrackingBegan = { [weak self] in self?.beginTracking(sizingFromMinimum: true) }
+        maximum.onTrackingBegan = { [weak self] in self?.beginTracking(sizingFromMinimum: false) }
         minimum.onTrackingEnded = { [weak self] in self?.saveLimits(sizingFromMinimum: true) }
         maximum.onTrackingEnded = { [weak self] in self?.saveLimits(sizingFromMinimum: false) }
         allowOverflow.target = self; allowOverflow.action = #selector(toggleOverflow)
@@ -694,7 +794,10 @@ final class FlexSpacerRow: NSStackView {
     func refresh(_ item: ItemConfiguration, number: Int) {
         title.stringValue = "Flex Spacer \(number)"
         enable.title = item.flex?.isEnabled == true ? "Pause" : "Center"
-        show.title = item.isHighlighted ? "Hide" : "Show"
+        show.title = item.isHighlighted ? "Hide Number" : "Show Number"
+        let hidden = item.flex?.hiddenWidth != nil
+        visibility.title = hidden ? "Show Flex Spacer" : "Hide Flex Spacer"
+        visibility.toolTip = hidden ? "Bring back the spacer with its saved width and Center setting." : "Free up its space in the menu bar and keep its settings."
         allowOverflow.state = item.flex?.allowsLeftOverflow == true ? .on : .off
         let isCentering = item.flex?.isEnabled == true
         minimumCaption.stringValue = isCentering ? "Minimum gap" : "Width"
@@ -710,11 +813,20 @@ final class FlexSpacerRow: NSStackView {
         }
         updateLabels()
         status.stringValue = owner?.flexCoordinator.status ?? ""
-        for control in [arrange, enable, show, minimum, maximum, allowOverflow] as [NSControl] { control.isEnabled = owner?.layoutManager.isBusy != true && owner?.flexCoordinator.isAdjusting != true && !isSaving }
+        status.isHidden = status.stringValue.isEmpty
+        let canEdit = owner?.layoutManager.isBusy != true && owner?.flexCoordinator.isAdjusting != true && !isSaving
+        visibility.isEnabled = canEdit
+        for control in [arrange, enable, show, minimum, maximum, allowOverflow] as [NSControl] {
+            control.isEnabled = canEdit && !hidden
+        }
     }
     private func updateLabels() {
         minimumLabel.stringValue = "\(Int(minimum.doubleValue)) pt"
         maximumLabel.stringValue = "\(Int(maximum.doubleValue)) pt"
+    }
+    private func beginTracking(sizingFromMinimum: Bool) {
+        owner?.previewFlexLimits(id, minimum: minimum.doubleValue, maximum: maximum.doubleValue,
+                                 sizingFromMinimum: sizingFromMinimum)
     }
     @objc private func sliderChanged(_ sender: NSSlider) {
         sender.doubleValue = sender.doubleValue.rounded()
@@ -730,6 +842,11 @@ final class FlexSpacerRow: NSStackView {
         guard !isSaving else { return }
         let lower = minimum.doubleValue.rounded(), upper = maximum.doubleValue.rounded()
         isSaving = true
+        if let owner, let item = owner.configuration.items.first(where: { $0.id == id }) {
+            // Disable immediately on release, before the asynchronous check.
+            // A second drag must not appear editable and then be discarded.
+            refresh(item, number: owner.number(for: id))
+        }
         Task { [weak self] in
             guard let self, let owner else { return }
             defer {
@@ -745,6 +862,7 @@ final class FlexSpacerRow: NSStackView {
     @objc private func arrangeItem() { owner?.arrangeFlex(id) }
     @objc private func toggleEnabled() { owner?.toggleFlex(id) }
     @objc private func toggleShow() { owner?.toggleHighlight(id) }
+    @objc private func toggleVisibility() { owner?.toggleFlexVisibility(id) }
     @objc private func toggleOverflow() { owner?.setFlexAllowsLeftOverflow(id, enabled: allowOverflow.state == .on) }
     @objc private func deleteItem() { owner?.remove(id) }
 }

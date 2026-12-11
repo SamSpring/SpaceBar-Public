@@ -4,6 +4,113 @@ import SpacersCore
 
 @MainActor
 extension AppDelegate {
+    func runSpacerEditSmokeTest(in management: ManagementWindow) {
+        do {
+            try check(isUITest && controllers.isEmpty)
+            let view = management.window!.contentView!
+            if let index = CommandLine.arguments.firstIndex(of: "--settings-previews"),
+               CommandLine.arguments.indices.contains(index + 1) {
+                let folder = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
+                try checkSettingsLayout(management, in: view, previews: folder)
+            }
+            let original = configuration
+            guard let source = original.items.last(where: { $0.kind == .spacer }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let cloneLabel = "Clone spacer \(number(for: source.id))"
+            for count in 1...2 {
+                let clone = try requireEditButton(in: view) { $0.accessibilityLabel() == cloneLabel }
+                clone.performClick(nil)
+                try check(configuration.items.count == original.items.count + count)
+                try check(Array(configuration.items.prefix(original.items.count)) == original.items)
+                try check(configuration.items.last?.width == source.width)
+                try check(findButtons(in: view).contains { $0.accessibilityLabel() == "Clone spacer \(configuration.items.count)" })
+                try check(saveStatus.contains("added"))
+                try check(try store.load() == configuration)
+            }
+            for count in [1, 0] {
+                let label = "Remove spacer \(configuration.items.count)"
+                let delete = try requireEditButton(in: view) { $0.accessibilityLabel() == label }
+                delete.performClick(nil)
+                try check(configuration.items.count == original.items.count + count)
+                try check(!findButtons(in: view).contains { $0.accessibilityLabel() == label })
+                try check(saveStatus.contains("deleted"))
+                try check(try store.load() == configuration)
+            }
+            try check(configuration == original && controllers.isEmpty)
+            let add = try requireEditButton(in: view) { $0.title == "Add Spacer" }
+            add.performClick(nil)
+            try check(configuration.items.count == original.items.count + 1)
+            try check(findButtons(in: view).contains { $0.accessibilityLabel() == "Clone spacer \(configuration.items.count)" })
+            try check(try store.load() == configuration)
+            try check(controllers.isEmpty)
+            print("PASS: Settings Add, Clone and Delete update the rows and saved items immediately without a live status item or window.")
+            if let index = configuration.items.firstIndex(where: { $0.kind == .flexSpacer }) {
+                let beforeHide = configuration
+                let width = configuration.items[index].width
+                let hide = try requireEditButton(in: view) { $0.title == "Hide Flex Spacer" }
+                hide.performClick(nil)
+                var expectedHidden = beforeHide
+                expectedHidden.items[index].flex?.hiddenWidth = width
+                try check(configuration == expectedHidden && !flexCoordinator.isMonitoring)
+                try check(try store.load() == expectedHidden)
+                try check(findButtons(in: view).contains { $0.title == "Arrange" && !$0.isEnabled })
+                let show = try requireEditButton(in: view) { $0.title == "Show Flex Spacer" }
+                show.performClick(nil)
+                try check(configuration == beforeHide && controllers.isEmpty)
+                try check(try store.load() == beforeHide)
+                print("PASS: Hide and Show retain flex identity, sizing preferences and Center state, and suspend monitoring while hidden.")
+            }
+            NSApp.terminate(nil)
+        } catch {
+            FileHandle.standardError.write(Data("FAIL: Spacer edit test: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    private func checkSettingsLayout(_ management: ManagementWindow, in view: NSView, previews: URL) throws {
+        management.window?.appearance = NSAppearance(named: .darkAqua)
+        view.wantsLayer = true
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        }
+        for page in SettingsPage.allCases {
+            management.selectPage(page)
+            view.layoutSubtreeIfNeeded()
+            switch page {
+            case .items:
+                for (name, heading) in [("Add Spacer", "Spacers"), ("Add Divider", "Dividers")] {
+                    let add = try requireEditButton(in: view) { $0.title == name }
+                    try check(add.superview?.subviews.contains { ($0 as? NSTextField)?.stringValue == heading } == true)
+                }
+                let add = try requireEditButton(in: view) { $0.title == "Add Spacer" }
+                let scroll = add.enclosingScrollView!
+                let overflow = scroll.documentView!.frame.height - scroll.contentView.bounds.height
+                let manyItems = configuration.items.filter { $0.kind == .spacer }.count > 10
+                if manyItems { try check(overflow > 0, "A long list must remain scrollable") }
+                else { try check(overflow <= 1, "The typical fixture should fit without scrolling (\(overflow) pt)") }
+                print("QA Items height \(view.bounds.height), overflow \(overflow) pt.")
+            case .layouts:
+                try check(findButtons(in: view).contains { $0.title == "Restore Layout…" && $0.enclosingScrollView == nil })
+            case .general:
+                try check(findButtons(in: view).contains { $0.title == "Check for Updates…" && $0.isEnabled })
+            }
+            if let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: image)
+                try image.representation(using: .png, properties: [:])?.write(to: previews.appendingPathComponent("\(page.title).png"))
+            }
+        }
+        management.selectPage(.items)
+        print("PASS: Item actions are grouped, scrolling matches the item count, and all Settings pages open.")
+    }
+
+    private func requireEditButton(in view: NSView, matching: (NSButton) -> Bool) throws -> NSButton {
+        guard let button = findButtons(in: view).first(where: matching), button.isEnabled else {
+            throw CocoaError(.validationMissingMandatoryProperty)
+        }
+        return button
+    }
+
     func runLoginProbe() {
         precondition(isUITest)
         let service = SMAppService.mainApp
@@ -88,11 +195,13 @@ extension AppDelegate {
             try check(menu.items.filter { $0.view is MenuMasterDividerView }.count == 1)
             try check(menu.items.contains { $0.title == "Show All" })
             let view = NSApp.windows.first { $0.title == "SpaceBar — Test" }!.contentView!
+            showManagement(page: .general)
             try check(findButtons(in: view).contains { $0.title == "Check for Updates…" && $0.isEnabled })
             try check(menu.items.contains { $0.title == "Check for Updates…" && $0.isEnabled })
             try check(updateCoordinator.availability == .development,
                       "Native QA and local development must not install public updates")
-            let restoreButton = findButtons(in: view).first { $0.title == "Restore Layout… (Experimental)" }!
+            showManagement(page: .layouts)
+            let restoreButton = findButtons(in: view).first { $0.title == "Restore Layout…" }!
             let layoutChoice = findPopups(in: view).first { $0.accessibilityLabel() == "Saved menu bar layout" }!
             try check(!restoreButton.isHidden && !restoreButton.isEnabled && restoreButton.enclosingScrollView == nil,
                       "Restore must stay visible outside the scrolling item list, even before the first save")
@@ -115,6 +224,8 @@ extension AppDelegate {
             layoutManager.delete(secondChoice.id)
             try check(!restoreButton.isEnabled)
             try assertTrue(equalFile(store.url, beforeLayoutChoices))
+            try check(findButtons(in: view).contains { $0.title == "Accessibility Settings…" && !$0.isHidden })
+            showManagement(page: .items)
             print("PASS: Restore stays visible; saved-layout choices retain their identities/selection, including duplicate names. Menu Restore lists snapshots; choices/deletion do not change the live configuration.")
             try check(findSliders(in: view).filter { $0.accessibilityLabel() == "All dividers opacity" }.count == 1)
             try check(findSliders(in: view).filter { $0.accessibilityLabel() == "All dividers height" }.count == 1)
@@ -130,7 +241,7 @@ extension AppDelegate {
             let minimumSlider = findSliders(in: view).first { $0.accessibilityLabel() == "Flex spacer width" }!
             try check(flex.length == 24 && minimumSlider.doubleValue == 24,
                       "After Arrange, the paused width slider must show the actual native width")
-            try check(findButtons(in: view).contains { $0.title == "Open Accessibility Settings…" && !$0.isHidden })
+            try await verifySpacerCloningAndSync(in: view, source: spacer)
             try check(saveStatus == "Spacers saved")
             for width in [18.0, 6.0] {
                 minimumSlider.doubleValue = width
@@ -282,6 +393,79 @@ extension AppDelegate {
             try? await Task.sleep(for: .milliseconds(300))
             exit(1)
         }
+    }
+
+    private func verifySpacerCloningAndSync(in view: NSView, source: UUID) async throws {
+        let existing = configuration.items
+        let native = controllers.mapValues(\.statusItem)
+        let sourceMenu = controllers[source]!.statusItem.menu!
+        controllers[source]!.menuWillOpen(sourceMenu)
+        let action = sourceMenu.item(withTitle: "Clone Spacer")!
+        try check(action.isEnabled && NSApp.sendAction(action.action!, to: action.target, from: action))
+        for _ in 0..<30 {
+            if configuration.items.count > existing.count { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try check(configuration.items.count == existing.count + 1 && Array(configuration.items.dropLast()) == existing)
+        let clone = configuration.items.last!
+        try check(clone.kind == .spacer && clone.id != source && clone.width == 64)
+        try check(controllers[clone.id]!.statusItem.length == 64 && controllers[clone.id]!.statusItem.autosaveName != native[source]!.autosaveName)
+        for item in existing where item.kind != .spacer {
+            let menu = NSMenu()
+            populate(menu, for: item.id)
+            try check(menu.item(withTitle: "Clone Spacer") == nil)
+        }
+        let cloneButton = findButtons(in: view).first { $0.accessibilityLabel() == "Clone spacer \(number(for: source))" }!
+        try check(cloneButton.isEnabled)
+        cloneButton.performClick(nil)
+        try check(configuration.items.count == existing.count + 2)
+        let rowClone = configuration.items.last!
+        try check(rowClone.id != clone.id && rowClone.width == clone.width)
+        try check(findButtons(in: view).contains { $0.accessibilityLabel() == "Clone spacer \(number(for: rowClone.id))" })
+        remove(rowClone.id)
+
+        let sync = findButtons(in: view).first { $0.title == "Sync spacer size" }!
+        try check(sync.isEnabled && sync.state == .off)
+        set(.width, value: 32, for: clone.id)
+        try check(native[source]!.length == 64 && controllers[clone.id]!.statusItem.length == 32)
+        sync.performClick(nil)
+        try check(sync.state == .on && configuration.syncSpacerSize && controllers[clone.id]!.statusItem.length == 64)
+
+        let saved = try Data(contentsOf: store.url)
+        let peerSliders = findSliders(in: view).filter { $0.accessibilityLabel() == "Spacer width" }
+        try check(peerSliders.count == 2)
+        preview(.width, value: 48, for: clone.id)
+        try check(native[source]!.length == 48 && controllers[clone.id]!.statusItem.length == 48)
+        try check(peerSliders.allSatisfy { $0.doubleValue == 48 })
+        try assertTrue(equalFile(store.url, saved))
+        controllers[clone.id]!.menuDidClose(NSMenu())
+        try check(native[source]!.length == 64 && controllers[clone.id]!.statusItem.length == 64 && !isPreviewing)
+
+        populate(sourceMenu, for: source)
+        let menuSlider = findSliders(in: sourceMenu.items.compactMap(\.view).first!).first!
+        menuSlider.doubleValue = 52
+        menuSlider.sendAction(menuSlider.action!, to: menuSlider.target)
+        try check(native[source]!.length == 52 && controllers[clone.id]!.statusItem.length == 52)
+        let slider = peerSliders[1]
+        slider.doubleValue = 66
+        slider.sendAction(slider.action!, to: slider.target)
+        try check(native[source]!.length == 66 && controllers[clone.id]!.statusItem.length == 66)
+        let newSpacer = add(.spacer)!
+        try check(controllers[newSpacer]!.statusItem.length == 66)
+        let exported = store.url.deletingLastPathComponent().appendingPathComponent("synced-spacers.json")
+        try exportSettings(to: exported)
+        try assertTrue(ConfigurationStore(url: exported).load() == configuration && store.load() == configuration)
+        try check(configuration.items.filter { $0.kind != .spacer } == existing.filter { $0.kind != .spacer })
+        try check(native.allSatisfy { controllers[$0.key]?.statusItem === $0.value })
+
+        sync.performClick(nil)
+        try check(sync.state == .off && !configuration.syncSpacerSize && native[source]!.length == 66)
+        set(.width, value: 64, for: source)
+        try check(controllers[clone.id]!.statusItem.length == 66)
+        remove(newSpacer)
+        remove(clone.id)
+        try check(configuration.items == existing)
+        print("PASS: Clone Spacer is available only for standard spacers and creates an independent native item. Sync previews, shrinks and grows widths from Settings and the item menu, saves and exports the choice, and leaves the flex spacer and dividers unchanged.")
     }
 
     private func check(_ value: Bool, _ message: String = "", file: StaticString = #fileID, line: UInt = #line) throws {

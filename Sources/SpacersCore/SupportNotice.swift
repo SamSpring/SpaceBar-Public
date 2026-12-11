@@ -3,6 +3,10 @@ import Foundation
 public enum SpaceBarSupport {
     public static let url = URL(string: "https://ko-fi.com/samspring")!
     public static let buttonTitle = "Buy me a coffee"
+    public static let githubURL = URL(string: "https://github.com/SamSpring/SpaceBar-Public")!
+    public static let feedbackURL = URL(string: "https://github.com/SamSpring/SpaceBar-Public/issues/new")!
+    public static let starButtonTitle = "Star on GitHub"
+    public static let starMessage = "If SpaceBar has been useful, a star on GitHub helps others find it. Thank you!"
 }
 
 /// Separate from item configuration and layouts. A successful launch of a

@@ -7,7 +7,7 @@ final class LayoutManager {
     private(set) var library = LayoutLibrary()
     private(set) var libraryError: String?
     private(set) var isBusy = false
-    private(set) var status = "Experimental layouts are saved inside SpaceBar. Choose one below to try restoring it."
+    private(set) var status = ""
     private var operation: Task<Void, Never>?
     let store: LayoutStore
 
@@ -21,7 +21,7 @@ final class LayoutManager {
     func requestAccess() { MenuBarAccess.requestAccess(); owner?.refreshFeatureUI() }
     func explainAccess() {
         status = "This running copy does not have Accessibility access. Open its settings below. If SpaceBar is already on, remove its existing entry with −, then use + to add /Applications/SpaceBar.app again. Check that it is on, then try Save Layout."
-        owner?.showManagement()
+        owner?.showManagement(page: .layouts)
         owner?.refreshFeatureUI()
     }
     func stop() { operation?.cancel(); status = "Stopping…"; owner?.refreshFeatureUI() }
@@ -238,60 +238,71 @@ final class LayoutManager {
 final class LayoutSection: NSStackView {
     private weak var owner: AppDelegate?
     private let status = NSTextField(wrappingLabelWithString: "")
-    private let save = NSButton(title: "Save Layout… (Experimental)", target: nil, action: nil)
-    private let access = NSButton(title: "Open Accessibility Settings…", target: nil, action: nil)
+    private let save = NSButton(title: "Save Layout…", target: nil, action: nil)
+    private let access = NSButton(title: "Accessibility Settings…", target: nil, action: nil)
     private let accessState = NSTextField(labelWithString: "")
     private let stop = NSButton(title: "Stop", target: nil, action: nil)
     private let openFolder = NSButton(title: "Open Layouts Folder…", target: nil, action: nil)
-    private let list = NSStackView()
     private var displayedIDs: [UUID] = []
-    let restoreControls = NSStackView()
     private let choice = NSPopUpButton()
-    private let restore = NSButton(title: "Restore Layout… (Experimental)", target: nil, action: nil)
+    private let viewButton = NSButton(title: "View", target: nil, action: nil)
+    private let deleteButton = NSButton()
+    private let restore = NSButton(title: "Restore Layout…", target: nil, action: nil)
     private var selectedID: UUID? { choice.selectedItem?.representedObject as? UUID }
+
     init(owner: AppDelegate) {
         self.owner = owner
         super.init(frame: .zero)
-        orientation = .vertical; alignment = .leading; spacing = 8
-        let title = NSTextField(labelWithString: "Menu Bar Layouts — Experimental"); title.font = .systemFont(ofSize: 14, weight: .semibold)
+        orientation = .vertical; alignment = .leading; spacing = 12
+        let title = NSTextField(labelWithString: "Menu Bar Layouts")
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
         addArrangedSubview(title)
+        let note = NSTextField(wrappingLabelWithString: "Experimental. Save the main display’s visible menu bar order. Some icons may need manual arranging after restore.")
+        note.font = .systemFont(ofSize: 12); note.textColor = .secondaryLabelColor
+        addArrangedSubview(note); note.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+
         save.target = self; save.action = #selector(saveLayout)
         access.target = self; access.action = #selector(enableAccess)
         stop.target = self; stop.action = #selector(stopRestore)
         openFolder.target = self; openFolder.action = #selector(openLayoutsFolder)
-        for button in [save, access, stop, openFolder] { button.bezelStyle = .rounded }
         accessState.font = .systemFont(ofSize: 11)
         accessState.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         accessState.lineBreakMode = .byTruncatingTail
-        addArrangedSubview(NSStackView(views: [save, access, accessState, stop, openFolder]))
-        status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
-        addArrangedSubview(status); status.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-        let note = NSTextField(wrappingLabelWithString: "Experimental. Only visible, identifiable icons on the main display can be restored; some need manual arranging. Restoring is always your choice.")
-        note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor
-        addArrangedSubview(note); note.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-        list.orientation = .vertical; list.alignment = .leading; list.spacing = 6
-        addArrangedSubview(list); list.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        let actions = NSStackView(views: [save, stop, openFolder, NSView(), access, accessState])
+        actions.alignment = .centerY
+        addArrangedSubview(actions); actions.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+
         let selectedTitle = NSTextField(labelWithString: "Saved layout")
         selectedTitle.font = .systemFont(ofSize: 12)
         choice.setAccessibilityLabel("Saved menu bar layout")
         choice.menu = NSMenu()
         choice.setContentHuggingPriority(.defaultLow, for: .horizontal)
         choice.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        choice.toolTip = "Experimental layouts stay inside SpaceBar; choose one to try restoring. Some icons need manual arranging."
         choice.target = self; choice.action = #selector(selectionChanged)
+        viewButton.target = self; viewButton.action = #selector(viewSelected)
+        deleteButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete saved layout")
+        deleteButton.target = self; deleteButton.action = #selector(deleteSelected)
         restore.target = self; restore.action = #selector(restoreSelected)
-        restore.bezelStyle = .rounded
-        restoreControls.spacing = 8; restoreControls.alignment = .centerY
-        for view in [selectedTitle, choice, restore] { restoreControls.addArrangedSubview(view) }
+        for button in [save, access, stop, openFolder, viewButton, deleteButton, restore] { button.bezelStyle = .rounded }
+        let selected = NSStackView(views: [selectedTitle, choice, viewButton, deleteButton, restore])
+        selected.spacing = 8; selected.alignment = .centerY
+        addArrangedSubview(selected); selected.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+
+        status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
+        addArrangedSubview(status); status.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
     }
+
     required init?(coder: NSCoder) { fatalError("Not implemented") }
+
     func refresh() {
         guard let owner else { return }
         let manager = owner.layoutManager
         status.stringValue = manager.status
-        accessState.stringValue = MenuBarAccess.isTrusted ? "✓ Access enabled" : "Access needed"
+        status.isHidden = manager.status.isEmpty
+        let trusted = MenuBarAccess.isTrusted
+        accessState.stringValue = trusted ? "✓ Access enabled" : "Access needed"
         accessState.toolTip = "Accessibility access is needed for layouts and flex growth."
-        accessState.textColor = MenuBarAccess.isTrusted ? .systemGreen : .secondaryLabelColor
+        accessState.textColor = trusted ? .systemGreen : .secondaryLabelColor
         access.toolTip = "Open macOS permission settings. SpaceBar never prompts automatically."
         access.isEnabled = !manager.isBusy
         save.isEnabled = !manager.isBusy && manager.libraryError == nil && owner.startupError == nil
@@ -311,22 +322,21 @@ final class LayoutSection: NSStackView {
             if ids.isEmpty { choice.addItem(withTitle: "No saved layouts yet") }
             else { choice.selectItem(at: 0) }
             if !newestAdded, let previousSelection,
-                    let index = choice.itemArray.firstIndex(where: { $0.representedObject as? UUID == previousSelection }) {
+               let index = choice.itemArray.firstIndex(where: { $0.representedObject as? UUID == previousSelection }) {
                 choice.selectItem(at: index)
             }
-            for view in list.arrangedSubviews { list.removeArrangedSubview(view); view.removeFromSuperview() }
-            for layout in manager.library.layouts.reversed() {
-                let row = LayoutRow(layout: layout, owner: owner)
-                list.addArrangedSubview(row); row.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
-            }
         }
-        let canRestore = !manager.isBusy && manager.libraryError == nil && owner.startupError == nil && !owner.flexCoordinator.isAdjusting
-        choice.isEnabled = canRestore && !ids.isEmpty
-        restore.isEnabled = canRestore && selectedID != nil
+        let hasSelection = !manager.isBusy && manager.libraryError == nil && selectedID != nil
+        choice.isEnabled = !manager.isBusy && !ids.isEmpty
+        viewButton.isEnabled = hasSelection
+        deleteButton.isEnabled = hasSelection
+        restore.isEnabled = hasSelection && owner.startupError == nil && !owner.flexCoordinator.isAdjusting
         restore.toolTip = selectedID == nil ? "Save a layout first." : "Restore the selected layout. You'll confirm before any icons move."
-        for row in list.arrangedSubviews.compactMap({ $0 as? LayoutRow }) { row.setEnabled(!manager.isBusy) }
     }
+
     @objc private func selectionChanged() { refresh() }
+    @objc private func viewSelected() { if let id = selectedID { owner?.layoutManager.view(id) } }
+    @objc private func deleteSelected() { if let id = selectedID { owner?.layoutManager.delete(id) } }
     @objc private func restoreSelected() { if let id = selectedID { owner?.layoutManager.restore(id) } }
     @objc private func saveLayout() { owner?.layoutManager.saveCurrent() }
     @objc private func enableAccess() { owner?.layoutManager.requestAccess() }
@@ -335,28 +345,4 @@ final class LayoutSection: NSStackView {
         guard let owner else { return }
         NSWorkspace.shared.open(owner.layoutManager.store.url.deletingLastPathComponent())
     }
-}
-
-@MainActor
-private final class LayoutRow: NSStackView {
-    private let id: UUID
-    private weak var owner: AppDelegate?
-    private let view = NSButton(title: "View", target: nil, action: nil)
-    private let remove = NSButton()
-    init(layout: MenuBarLayout, owner: AppDelegate) {
-        id = layout.id; self.owner = owner
-        super.init(frame: .zero)
-        orientation = .horizontal; alignment = .centerY; spacing = 8
-        let label = NSTextField(labelWithString: layout.name)
-        label.lineBreakMode = .byTruncatingTail; label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        label.toolTip = "\(layout.createdAt.formatted()) · \(layout.icons.count) visible icons"
-        view.target = self; view.action = #selector(viewLayout); view.bezelStyle = .rounded
-        remove.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete saved layout")
-        remove.target = self; remove.action = #selector(deleteLayout); remove.bezelStyle = .rounded
-        for view in [label, NSView(), view, remove] { addArrangedSubview(view) }
-    }
-    required init?(coder: NSCoder) { fatalError("Not implemented") }
-    func setEnabled(_ enabled: Bool) { view.isEnabled = enabled; remove.isEnabled = enabled }
-    @objc private func viewLayout() { owner?.layoutManager.view(id) }
-    @objc private func deleteLayout() { owner?.layoutManager.delete(id) }
 }
