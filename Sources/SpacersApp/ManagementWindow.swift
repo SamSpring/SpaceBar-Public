@@ -48,6 +48,7 @@ final class ManagementWindow: NSWindowController, NSWindowDelegate {
     private let dividerOpacity: MasterDividerControl
     private let saved = NSTextField(labelWithString: "")
     private let export = NSButton(title: "Export Settings…", target: nil, action: nil)
+    private let automaticChecks = NSButton(checkboxWithTitle: "Automatically check for updates", target: nil, action: nil)
     private let updates = NSButton(title: "Check for Updates…", target: nil, action: nil)
     private let star = NSButton(title: SpaceBarSupport.starButtonTitle, target: nil, action: nil)
     private let coffee = NSButton(title: SpaceBarSupport.buttonTitle, target: nil, action: nil)
@@ -192,7 +193,9 @@ final class ManagementWindow: NSWindowController, NSWindowDelegate {
         feedback.image = NSImage(systemSymbolName: "bubble.left", accessibilityDescription: nil)
         feedback.imagePosition = .imageLeading
         feedback.toolTip = "Report a problem or suggest an improvement on SpaceBar’s GitHub page."
-        let preferences = NSStackView(views: [loginRow, maintenance, feedback])
+        automaticChecks.target = self; automaticChecks.action = #selector(toggleAutomaticChecks)
+        automaticChecks.toolTip = "Checks for new versions in the background and shows an alert. You choose when to download and install."
+        let preferences = NSStackView(views: [loginRow, automaticChecks, maintenance, feedback])
         preferences.orientation = .vertical; preferences.alignment = .leading; preferences.spacing = 11
 
         coffee.target = self; coffee.action = #selector(openSupport)
@@ -419,6 +422,11 @@ final class ManagementWindow: NSWindowController, NSWindowDelegate {
         export.isEnabled = !failed && !owner.isPreviewing
         syncSpacerSize.isEnabled = owner.startupError == nil && !owner.layoutManager.isBusy && !owner.isPreviewing
         updates.isEnabled = owner.updateCoordinator.canCheck
+        automaticChecks.isEnabled = owner.updateCoordinator.canAutomaticallyCheck
+        automaticChecks.state = owner.updateCoordinator.automaticallyChecksForUpdates ? .on : .off
+        if owner.updateCoordinator.availability == .development {
+            automaticChecks.toolTip = "Public updates are disabled in this development copy."
+        }
     }
 
     func refreshSpacerWidths(_ items: [ItemConfiguration]) {
@@ -443,6 +451,9 @@ final class ManagementWindow: NSWindowController, NSWindowDelegate {
     @objc private func toggleLogin() { coordinator?.toggleLogin() }
     @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
     @objc private func exportSettings() { coordinator?.exportSettings() }
+    @objc private func toggleAutomaticChecks() {
+        coordinator?.updateCoordinator.setAutomaticallyChecksForUpdates(automaticChecks.state == .on)
+    }
     @objc private func checkUpdates() { coordinator?.updateCoordinator.check() }
     @objc private func openFeedback() { NSWorkspace.shared.open(SpaceBarSupport.feedbackURL) }
     @objc private func openGitHub() { NSWorkspace.shared.open(SpaceBarSupport.githubURL) }

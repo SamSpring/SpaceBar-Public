@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
         }
         for item in configuration.items { registerStatusItem(item) }
         flexCoordinator.configurationChanged()
+        if !isUITest, startupError == nil { updateCoordinator.start() }
         if firstLaunch || configuration.items.isEmpty || startupError != nil { showManagement() }
         if !isUITest, startupError == nil,
            Bundle.main.object(forInfoDictionaryKey: "SpaceBarUpdateChannel") as? String == "public" {
@@ -120,7 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showManagement()
+        if updateCoordinator.showingAutomaticAlert { updateCoordinator.check() }
+        else { showManagement() }
         return false
     }
 
@@ -559,7 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UpdateHost {
             }
         }
         for controller in controllers.values { controller.refreshAppearance() }
-        NSApp.setActivationPolicy(.accessory)
+        if !updateCoordinator.showingAutomaticAlert { NSApp.setActivationPolicy(.accessory) }
     }
 
     func refreshFeatureUI() { management?.refresh() }

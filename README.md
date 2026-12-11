@@ -23,7 +23,7 @@ Hold **Command (⌘)** and drag an item to arrange it.
 **Items** groups spacers, dividers and the flex spacer. Clone standard spacers,
 match widths with **Sync spacer size**, and hide/show the flex spacer while
 keeping its settings. **Layouts** holds the Experimental layout tools.
-**General** contains Launch at Login, settings export, manual updates,
+**General** contains Launch at Login, settings export, automatic update alerts,
 **Send Feedback…**, and optional support links.
 
 ## Everyday use
@@ -76,10 +76,12 @@ Settings and snapshots stay in
 is `local.samuelaviv.MenuBarSpacers`; keep it stable when distributing updates.
 The internal name preserves older settings and item identities.
 
-SpaceBar has no accounts or analytics. The updater checks the configured
-HTTPS feed only when you choose **Check for Updates…**. You can review release
-notes, download, and install through Sparkle’s signed-update UI. Automatic checks,
-downloads, and installation are off. Development previews are compiled without Sparkle or public update access.
+SpaceBar has no accounts or analytics. The updater checks its configured HTTPS
+feed periodically and alerts you when a new version is available. Turn this off
+with **General → Automatically check for updates** if you prefer to check manually.
+You review the release notes and choose when to download and install; automatic
+downloads, installation and system profiling remain off. Users on 2.4.2 must
+choose **Check for Updates…** once to receive this behavior. Development previews are compiled without Sparkle or public update access.
 Checking explains that public updates are disabled to protect ongoing work;
 setting a feed URL alone cannot enable them.
 The signed, notarized download and manual updater passed installation and

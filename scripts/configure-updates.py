@@ -18,6 +18,7 @@ for key in ['SUFeedURL', 'SUPublicEDKey', 'SpaceBarLocalUpdaterTest']:
 info['SpaceBarUpdateChannel'] = args.channel
 for key in ['SUEnableAutomaticChecks', 'SUAutomaticallyUpdate', 'SUAllowsAutomaticUpdates', 'SUEnableSystemProfiling']:
     info[key] = False
+info['SUEnableAutomaticChecks'] = args.channel == 'public'
 info['SUVerifyUpdateBeforeExtraction'] = True
 if args.channel != 'development':
     if args.config is None:

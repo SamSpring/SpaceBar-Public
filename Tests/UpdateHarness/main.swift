@@ -11,6 +11,7 @@ final class Harness: NSObject, NSApplicationDelegate, UpdateHost {
         return "Finish the synthetic test adjustment before updating."
     }
     lazy var updates = UpdateCoordinator(owner: self)
+    var isManagementVisible: Bool { window?.isVisible == true }
     var updateInstallBlockingReason: String? { updateBlockingReason }
     private let waiting = NSTextField(labelWithString: "")
     func updateStateDidChange() { waiting.stringValue = updates.waitingMessage ?? "" }
@@ -34,6 +35,7 @@ final class Harness: NSObject, NSApplicationDelegate, UpdateHost {
         quit.bezelStyle = .rounded; quit.frame = NSRect(x: 340, y: 40, width: 140, height: 34)
         for view in [label,note,waiting,button,quit] { window.contentView?.addSubview(view) }
         window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate()
+        updates.start()
         if let path = Bundle.main.object(forInfoDictionaryKey: "SpaceBarTestSupportStore") as? String {
             let store = SupportNoticeStore(url: URL(fileURLWithPath: path))
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""

@@ -6,6 +6,7 @@ import Sparkle
 
 @MainActor
 public protocol UpdateHost: AnyObject {
+    var isManagementVisible: Bool { get }
     var updateBlockingReason: String? { get }
     var updateInstallBlockingReason: String? { get }
     func showManagement()
@@ -20,6 +21,7 @@ public final class UpdateCoordinator: NSObject {
     public let availability: UpdatePolicy.Availability
     public private(set) var installing = false
     public private(set) var waitingMessage: String?
+    public private(set) var showingAutomaticAlert = false
     #if SPACEBAR_SPARKLE_UPDATES
     private var controller: SPUStandardUpdaterController?
     private var checkObservation: NSKeyValueObservation?
@@ -44,6 +46,7 @@ public final class UpdateCoordinator: NSObject {
 
     public var canCheck: Bool {
         guard owner != nil, owner?.updateBlockingReason == nil, !installing else { return false }
+        if showingAutomaticAlert { return true }
         #if SPACEBAR_SPARKLE_UPDATES
         return controller?.updater.canCheckForUpdates ?? true
         #else
@@ -54,7 +57,44 @@ public final class UpdateCoordinator: NSObject {
     public var updateDescription: String {
         availability == .development
             ? "Development build: public updates are off so they cannot replace ongoing work."
-            : "Check manually, review release notes, then choose whether to install. Automatic checks and downloads are off."
+            : "Review release notes and choose when to download and install. Automatic alerts can be changed in General."
+    }
+
+    public var canAutomaticallyCheck: Bool { availability == .ready && !installing }
+
+    public var automaticallyChecksForUpdates: Bool {
+        #if SPACEBAR_SPARKLE_UPDATES
+        return controller?.updater.automaticallyChecksForUpdates ?? false
+        #else
+        return false
+        #endif
+    }
+
+    public func start() {
+        guard availability == .ready, owner != nil else { return }
+        #if SPACEBAR_SPARKLE_UPDATES
+        guard controller == nil else { return }
+        UpdateCheckPreferences(defaults: .standard).migrateLegacyChoice(availability: availability)
+        let created = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
+        // The bundle enables checking; downloading, installing and profiling
+        // remain off. Sparkle owns the saved automatic-check preference.
+        created.updater.automaticallyDownloadsUpdates = false
+        created.updater.sendsSystemProfile = false
+        controller = created
+        checkObservation = created.updater.observe(\.canCheckForUpdates) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.owner?.updateStateDidChange() }
+        }
+        created.startUpdater()
+        #endif
+    }
+
+    public func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
+        guard canAutomaticallyCheck else { return }
+        start()
+        #if SPACEBAR_SPARKLE_UPDATES
+        controller?.updater.automaticallyChecksForUpdates = enabled
+        #endif
+        owner?.updateStateDidChange()
     }
 
     public func check() {
@@ -74,18 +114,7 @@ public final class UpdateCoordinator: NSObject {
                 "This build has no valid signed-update configuration. Please use a configured public release of SpaceBar.")
         case .ready:
             #if SPACEBAR_SPARKLE_UPDATES
-            if controller == nil {
-                let created = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
-                // Manual-only is deliberate, even if an older build stored different defaults.
-                created.updater.automaticallyChecksForUpdates = false
-                created.updater.automaticallyDownloadsUpdates = false
-                created.updater.sendsSystemProfile = false
-                created.startUpdater()
-                controller = created
-                checkObservation = created.updater.observe(\.canCheckForUpdates) { [weak self] _, _ in
-                    MainActor.assumeIsolated { self?.owner?.updateStateDidChange() }
-                }
-            }
+            start()
             controller?.checkForUpdates(nil)
             #endif
         }
@@ -97,9 +126,9 @@ extension UpdateCoordinator: SPUUpdaterDelegate {
     public func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
 
     public func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-        guard availability == .ready, updateCheck == .updates else {
+        guard availability == .ready, updateCheck == .updates || updateCheck == .updatesInBackground else {
             throw NSError(domain: "SpaceBar.Updates", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "SpaceBar checks only when you choose Check for Updates."])
+                userInfo: [NSLocalizedDescriptionKey: "This update check is not available."])
         }
         if let reason = owner?.updateBlockingReason {
             throw NSError(domain: "SpaceBar.Updates", code: 2, userInfo: [NSLocalizedDescriptionKey: reason])
@@ -139,6 +168,33 @@ extension UpdateCoordinator: SPUUpdaterDelegate {
         pendingInstall = nil
         waitingMessage = nil
         resumeTimer?.invalidate(); resumeTimer = nil
+        owner?.updateStateDidChange()
+    }
+}
+
+// Sparkle 2.10 invokes its UI delegate on the main thread but predates
+// Swift actor annotations on this Objective-C protocol.
+extension UpdateCoordinator: @preconcurrency SPUStandardUserDriverDelegate {
+    public var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    public func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool,
+        forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        guard !state.userInitiated else { return }
+        showingAutomaticAlert = true
+        NSApp.setActivationPolicy(.regular)
+        NSApp.dockTile.badgeLabel = "Update"
+        owner?.updateStateDidChange()
+    }
+
+    public func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        NSApp.dockTile.badgeLabel = nil
+    }
+
+    public func standardUserDriverWillFinishUpdateSession() {
+        let hadAutomaticAlert = showingAutomaticAlert
+        showingAutomaticAlert = false
+        NSApp.dockTile.badgeLabel = nil
+        if hadAutomaticAlert, owner?.isManagementVisible != true { NSApp.setActivationPolicy(.accessory) }
         owner?.updateStateDidChange()
     }
 }

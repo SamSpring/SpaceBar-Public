@@ -1,10 +1,10 @@
 {
   "repositoryUrl": "https://github.com/SamSpring/SpaceBar-Public",
-  "downloadUrl": "https://github.com/SamSpring/SpaceBar-Public/releases/download/v2.4.2/SpaceBar-2.4.2-arm64.zip",
-  "version": "2.4.2",
+  "downloadUrl": "https://github.com/SamSpring/SpaceBar-Public/releases/download/v2.5.0/SpaceBar-2.5.0-arm64.zip",
+  "version": "2.5.0",
   "architecture": "arm64",
   "minimumMacOS": "27.0",
-  "sha256": "d221c9d7a693a2ee88537af2cda8d5e716b271d71bc2f010f6f75f2f33d135ab",
+  "sha256": "172c7f1469ec03972b32107a8ea0c1285f670ddb494692ec08895039d58c5730",
   "notarized": true,
   "cleanInstallVerified": true,
   "supportUrl": "https://ko-fi.com/samspring"

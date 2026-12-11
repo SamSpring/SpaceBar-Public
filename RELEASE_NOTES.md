@@ -1,5 +1,6 @@
-# SpaceBar 2.5.0 — simpler Settings and easier spacer control
+# SpaceBar 2.5.0 — update alerts and simpler Settings
 
+- Get an automatic **update available** alert when a new version is found. Turn background checks off in **General** if you prefer. You still choose when to download and install.
 - Find everything in compact **Items**, **Layouts**, and **General** Settings pages. The window adjusts to each page, and long item lists scroll.
 - **Clone** a standard spacer, or use **Sync spacer size** to adjust their widths together.
 - See added, cloned, edited and deleted spacers update immediately in Settings, including when macOS has hidden their menu bar icons.
@@ -8,7 +9,7 @@
 - Use **Send Feedback…** in General to report a problem or suggest an improvement on GitHub.
 - Support SpaceBar with an optional **Star on GitHub** beside the coffee link. A star helps other people discover the app.
 
-Your existing items, settings and named layouts remain compatible. Updates are manual; automatic checks and downloads remain off.
+Your existing items, settings and named layouts remain compatible. Automatic checking is enabled by default; downloading and installation require your approval. Users on 2.4.2 need to choose **Check for Updates…** once to receive this new behavior.
 
 macOS controls menu bar placement and capacity. Hidden icons' internal order cannot be verified. Optional layout backup and restore remains **Experimental**; missing or disabled icons cannot be restored. Overnight sleep/wake and every hardware configuration have not been fully validated.
 

@@ -1,18 +1,18 @@
 # Privacy
 
-SpaceBar does not include analytics, advertising, or accounts. Its manual
-updater contacts the configured HTTPS update feed, release-note host, and
-download host when you choose to check or install an update. These hosts can
-see standard connection information such as IP address and an updater/app
-version user agent. Automatic checks, downloads, and installation are off;
-Sparkle system profiling is disabled. No private configuration or layouts
-are uploaded by the app. Public updates use GitHub Pages and GitHub Releases.
+SpaceBar does not include analytics, advertising, or accounts. Its updater
+checks the configured HTTPS feed periodically and alerts you to new versions.
+You can turn these checks off in General. Update downloads and installation
+require your choice; they are not automatic. Update hosts can see standard
+connection information such as your IP address and updater/app version user
+agent. Sparkle system profiling is disabled. No private configuration or
+layouts are uploaded. Public updates use GitHub Pages and GitHub Releases.
 Development previews are compiled without public update access. Settings are saved locally in
 `~/Library/Application Support/MenuBarSpacers/configuration.json`; optional
 Experimental layout backup and restore uses `layouts.json` in that folder.
 The optional update thank-you stores the highest launched build and your opt-out
-locally in a separate `support-notice.json`. It does not contact Ko-fi or any
-other service automatically; only clicking the support button opens the page.
+locally in a separate `support-notice.json`. It does not contact Ko-fi, GitHub support pages, or other optional-link
+services automatically; only choosing a support or feedback button opens them.
 
 Ordinary spacers and dividers do not need Accessibility permission. The
 optional flex and layout features use it to read system-hosted menu bar

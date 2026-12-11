@@ -3,6 +3,32 @@
     <channel>
         <title>SpaceBar</title>
         <item>
+            <title>2.5.0</title>
+            <pubDate>Fri, 11 Dec 2026 23:32:53 +0200</pubDate>
+            <sparkle:version>52</sparkle:version>
+            <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>27.0.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"># SpaceBar 2.5.0 — update alerts and simpler Settings
+
+- Get an automatic **update available** alert when a new version is found. Turn background checks off in **General** if you prefer. You still choose when to download and install.
+- Find everything in compact **Items**, **Layouts**, and **General** Settings pages. The window adjusts to each page, and long item lists scroll.
+- **Clone** a standard spacer, or use **Sync spacer size** to adjust their widths together.
+- See added, cloned, edited and deleted spacers update immediately in Settings, including when macOS has hidden their menu bar icons.
+- **Hide** and **Show** the existing flex spacer while keeping its identity, width and centering preferences.
+- Improve flex centering when macOS changes hidden overflow icons, and prevent an older automatic adjustment from undoing a manual edit.
+- Use **Send Feedback…** in General to report a problem or suggest an improvement on GitHub.
+- Support SpaceBar with an optional **Star on GitHub** beside the coffee link. A star helps other people discover the app.
+
+Your existing items, settings and named layouts remain compatible. Automatic checking is enabled by default; downloading and installation require your approval. Users on 2.4.2 need to choose **Check for Updates…** once to receive this new behavior.
+
+macOS controls menu bar placement and capacity. Hidden icons' internal order cannot be verified. Optional layout backup and restore remains **Experimental**; missing or disabled icons cannot be restored. Overnight sleep/wake and every hardware configuration have not been fully validated.
+
+Apple silicon · macOS 27.0 or later. Copyright © 2026 Samuel Aviv / SamSpring. MIT license.
+</description>
+            <enclosure url="https://github.com/SamSpring/SpaceBar-Public/releases/download/v2.5.0/SpaceBar-2.5.0-arm64.zip" length="5526971" type="application/octet-stream" sparkle:edSignature="DW+XK8M7NLuKgKE4vX1ckBH4QKKaogo9h0rvqnYPLcBot2/1SaeVvSltJpAjux/b9iZHLnazYpRJNVzsqc7KBw==" />
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+        </item>
+        <item>
             <title>2.4.2</title>
             <pubDate>Thu, 05 Nov 2026 19:12:51 +0200</pubDate>
             <sparkle:version>42</sparkle:version>
