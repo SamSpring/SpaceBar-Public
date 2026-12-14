@@ -56,7 +56,8 @@ cp "$input/$archive" "$output/$archive"
 notes="${RELEASE_NOTES_PATH:-RELEASE_NOTES.md}"
 if [[ ! -f "$notes" && -f public-docs/RELEASE_NOTES.md ]]; then notes='public-docs/RELEASE_NOTES.md'; fi
 cp "$notes" "$output/SpaceBar-$version-arm64.md"
-"$SPARKLE_TOOLS/generate_appcast" --account "$SPARKLE_KEY_ACCOUNT" --maximum-deltas 0 \
+# Keep every previously published item; Sparkle otherwise prunes by default.
+"$SPARKLE_TOOLS/generate_appcast" --account "$SPARKLE_KEY_ACCOUNT" --maximum-deltas 0 --maximum-versions 0 \
     --download-url-prefix "$repo/releases/download/v$version/" --embed-release-notes "$output"
 # generate_appcast reapplies its download prefix to older archives too.
 # Restore previously published items in full before completing the NEW item.
