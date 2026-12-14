@@ -272,7 +272,10 @@ public enum FlexResizeSafety {
             let isOverflow = old[i].bundleID == "com.apple.MenuBarAgent" &&
                 old[i].identifier == "menu-bar-overflow-indicator" &&
                 new[j].identifier == "menu-bar-overflow-indicator"
-            let temporaryID = isOverflow ? "SpaceBar.Resize.Overflow.\(source.uuidString)" : "SpaceBar.Resize.\(source.uuidString)"
+            let anonymousSystem = old[i].bundleID == "com.apple.MenuBarAgent" &&
+                old[i].identifier.isEmpty && new[j].identifier.isEmpty
+            let prefix = isOverflow ? "Overflow." : (anonymousSystem ? "AnonymousSystem." : "")
+            let temporaryID = "SpaceBar.Resize.\(prefix)\(source.uuidString)"
             old[i].identifier = temporaryID; new[j].identifier = temporaryID
         }
         return (old, new)

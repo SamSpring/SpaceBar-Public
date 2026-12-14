@@ -45,6 +45,33 @@ private struct OverflowFixture {
         before: f.after, after: own, othersBefore: f.new, othersAfter: next, matches: matches) == .applied)
 }
 
+@Test func nativeOverflowAllowsAnAlreadyHiddenProxyToDisappearWithoutLosingVisibleOrder() {
+    // Live capture: the hidden 23 pt item disappeared behind a control
+    // already shared with two other hidden items. Stats moved left as a unit.
+    let before = overflowIcon("own", 1077, 504)
+    let after = overflowIcon("own", 979, 602)
+    let old = [overflowIcon("retrolemetry", 306, 26), overflowIcon("blackout", 306, 26),
+        overflowIcon("dock", 309, 23), overflowIcon("sidek", 340, 26),
+        overflowIcon("launcher", 366, 26), overflowIcon("docker", 392, 33),
+        overflowIcon("divider", 425, 16), overflowIcon("stats", 441, 131),
+        overflowIcon("right", 1581, 24), overflowIcon("com.apple.MenuBarAgent", 315, 18, top: 1, height: 27)]
+    var next = old
+    for (index, left) in [(0, 309.0), (1, 309), (3, 309), (4, 309), (5, 302), (6, 319), (7, 343), (9, 318)] {
+        next[index].left = left
+    }
+    next[9].identifier = "menu-bar-overflow-indicator"
+    let remaining = next.filter { $0.id != old[2].id }
+    func verify(_ icons: [LayoutIcon], invalidated: Set<UUID>) -> FlexResizeResult {
+        let matches = Dictionary(uniqueKeysWithValues: icons.map { ($0.id, $0.id) })
+        return FlexNativeOverflow.verifyGrowth(originalLength: 500, requestedLength: 598,
+            before: before, after: after, othersBefore: old, othersAfter: icons, matches: matches,
+            invalidatedOverflowObjects: invalidated)
+    }
+    #expect(verify(remaining, invalidated: [old[2].id]) == .applied)
+    #expect(verify(remaining, invalidated: []) == .retry)
+    #expect(verify(remaining.filter { $0.id != old[4].id }, invalidated: [old[2].id, old[4].id]) == .retry)
+}
+
 @Test func overflowMayResolveWhenTheNativeMenuBoundaryMovesLeft() {
     let f = OverflowFixture()
     var next = f.new.dropLast().map { $0 }

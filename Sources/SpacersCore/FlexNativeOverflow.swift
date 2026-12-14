@@ -57,14 +57,16 @@ public enum FlexNativeOverflow {
         let new = othersAfter.filter { $0.id != newView.control }.sorted { $0.left < $1.left }
         let newByID = Dictionary(uniqueKeysWithValues: new.map { ($0.id, $0) })
         let missing = oldAll.filter { matches[$0.id].flatMap { newByID[$0] } == nil }
+        let oldVisible = oldAll.filter { !oldView.hidden.contains($0.id) }
+        let missingVisible = missing.filter { !oldView.hidden.contains($0.id) }
         if !missing.isEmpty {
-            // macOS may destroy the proxies for an entire leading overflow
-            // prefix, recreating them only when room returns. The adapter must
-            // confirm invalid native-host handles while their owners stay live.
-            // Never infer this from a missing item or matching geometry alone.
+            // Hidden proxies overlap, so their frame order cannot establish
+            // which ones may disappear first. The prefix check applies to
+            // previously visible items. Every missing proxy still needs
+            // explicit invalidation with its owner verified alive.
             guard Set(missing.map(\.id)) == invalidatedOverflowObjects,
                   missing.count <= 8,
-                  oldAll.prefix(missing.count).map(\.id) == missing.map(\.id) else { return .retry }
+                  oldVisible.prefix(missingVisible.count).map(\.id) == missingVisible.map(\.id) else { return .retry }
             let hiddenBoundary: Double
             if let controlID = newView.control {
                 guard let control = othersAfter.first(where: { $0.id == controlID }),

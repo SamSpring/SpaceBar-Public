@@ -104,3 +104,34 @@ private struct IndicatorFixture {
     f = IndicatorFixture(); f.new[2].left = f.new[5].left
     #expect(f.verify() == .retry) // Overlapping native reads remain unproven.
 }
+
+@Test func anonymousSystemSlotMustExplainEveryPositionDuringStatsRelocation() {
+    var f = IndicatorFixture()
+    f.before = indicatorIcon("own", 1095, 468)
+    f.after = indicatorIcon("own", 997, 566)
+    f.old = [indicatorIcon("stats", 558, 35),
+        indicatorIcon("com.apple.MenuBarAgent", 600, 18, top: 1, height: 27),
+        indicatorIcon("stats", 625, 35), indicatorIcon("stats", 660, 35),
+        indicatorIcon("stats", 695, 59), indicatorIcon("clock", 1563, 26)]
+    f.new = [indicatorIcon("stats", 460, 35),
+        indicatorIcon("com.apple.MenuBarAgent", 572, 18, top: 1, height: 27),
+        indicatorIcon("stats", 495, 35), indicatorIcon("stats", 530, 35),
+        indicatorIcon("stats", 597, 59), indicatorIcon("clock", 1563, 26)]
+    #expect(f.verify() == .applied)
+    var changed = f
+    changed.new[5].left += 2
+    #expect(changed.verify() == .unsafeOrder)
+    changed = f
+    changed.new[2].left = 530
+    changed.new[3].left = 495
+    #expect(changed.verify() == .unsafeOrder)
+    changed = f
+    changed.new[1].left += 1
+    #expect(changed.verify() == .unsafeOrder)
+    changed = f
+    changed.new[1].identifier = "unrelated-control"
+    #expect(changed.verify() != .applied)
+    var partial = f.matches
+    partial.removeValue(forKey: f.old[3].id)
+    #expect(f.verify(matches: partial) != .applied)
+}

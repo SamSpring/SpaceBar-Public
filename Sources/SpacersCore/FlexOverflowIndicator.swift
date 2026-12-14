@@ -5,12 +5,47 @@ import Foundation
 /// actual AX identifier plus verified proxy/owner continuity. Never infer it
 /// from a small frame, label, or a generic system bundle alone.
 enum FlexOverflowIndicator {
+    // Some native reads omit the AX identifier. Require one matched,
+    // anonymous host control in a fully occupied 32 pt slot on both reads.
+    private static func anonymousSlot(in items: [LayoutIcon], spacer: LayoutIcon) -> LayoutIcon? {
+        let indices = items.indices.filter { i in
+            let item = items[i]
+            return item.identifier.hasPrefix("SpaceBar.Resize.AnonymousSystem.") &&
+                item.width == 18 && item.height == 27 && item.top == spacer.top + 1 &&
+                spacer.height == 30 && i > 0 && i + 1 < items.count &&
+                items[i - 1].left + items[i - 1].width == item.left - 7 &&
+                items[i + 1].left == item.left + item.width + 7
+        }
+        return indices.count == 1 ? items[indices[0]] : nil
+    }
+
     static func verifyRelocation(originalLength: Double, requestedLength: Double,
         before: LayoutIcon, after: LayoutIcon, othersBefore: [LayoutIcon], othersAfter: [LayoutIcon]) -> FlexResizeResult? {
         let old = othersBefore.sorted { $0.left < $1.left }
         let new = othersAfter.sorted { $0.left < $1.left }
-        let oldMarkers = old.filter { $0.identifier.hasPrefix("SpaceBar.Resize.Overflow.") }
-        let newMarkers = new.filter { $0.identifier.hasPrefix("SpaceBar.Resize.Overflow.") }
+        var oldMarkers = old.filter { $0.identifier.hasPrefix("SpaceBar.Resize.Overflow.") }
+        var newMarkers = new.filter { $0.identifier.hasPrefix("SpaceBar.Resize.Overflow.") }
+        if oldMarkers.isEmpty && newMarkers.isEmpty {
+            guard let prior = anonymousSlot(in: old, spacer: before),
+                  let next = anonymousSlot(in: new, spacer: after),
+                  prior.identifier == next.identifier else { return nil }
+            // Remove the system slot from both coordinate spaces. Every
+            // paired app must then move by exactly the requested growth
+            // on the left, or stay fixed on the right.
+            func normalized(_ item: LayoutIcon, _ slot: LayoutIcon, _ spacer: LayoutIcon) -> Double {
+                if item.left >= spacer.left + spacer.width { return item.left }
+                return item.left - spacer.left + (item.left < slot.left ? 32 : 0)
+            }
+            let lhs = old.filter { $0.id != prior.id }, rhs = new.filter { $0.id != next.id }
+            guard abs(after.left + after.width - before.left - before.width) <= 0.5,
+                  abs(after.width - before.width - requestedLength + originalLength) <= 0.5,
+                  zip(lhs, rhs).allSatisfy({ a, b in
+                      abs(normalized(a, prior, before) - normalized(b, next, after)) <= 0.5 &&
+                      a.width == b.width && a.height == b.height && a.top == b.top
+                  }) else { return nil }
+            oldMarkers = [prior]
+            newMarkers = [next]
+        }
         guard oldMarkers.count == 1, newMarkers.count == 1,
               let marker = oldMarkers.first, let moved = newMarkers.first,
               marker.identifier == moved.identifier,

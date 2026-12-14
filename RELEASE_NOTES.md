@@ -1,3 +1,16 @@
+# SpaceBar 2.5.1 — steadier flex centering
+
+- Keep the flex spacer centered when macOS removes an already-hidden icon from its menu bar overflow area.
+- Keep Center running when macOS moves its overflow control between monitoring icons, avoiding unnecessary pauses and repeated resizing.
+
+Your existing spacers, settings and saved layouts stay in place. Automatic update checks keep your saved choice; downloading and installation still require a click.
+
+Optional layout backup and restore remains **Experimental**. macOS controls icon placement; missing or disabled icons cannot be restored. Overnight sleep/wake and every hardware configuration have not been fully validated.
+
+Apple silicon · macOS 27.0 or later. Copyright © 2026 Samuel Aviv / SamSpring. MIT license.
+
+---
+
 # SpaceBar 2.5.0 — update alerts and simpler Settings
 
 - Get an automatic **update available** alert when a new version is found. Turn background checks off in **General** if you prefer. You still choose when to download and install.
