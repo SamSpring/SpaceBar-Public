@@ -149,3 +149,80 @@ private struct OverflowFixture {
     var roundTrip = restored.items[0]; roundTrip.flex?.allowsLeftOverflow = nil
     #expect(roundTrip == original)
 }
+
+@Test func liveActivityBesideOverflowDoesNotBlockGrowthOrMaskReordering() {
+    let before = overflowIcon("own", 1060, 492)
+    let after = overflowIcon("own", 1008, 544)
+    var pill = overflowIcon("com.apple.MenuBarAgent", 457, 51, top: 3, height: 24)
+    pill.identifier = "live-activity-pill-com.apple.accessibility.AXVisualSupportAgent"
+    var control = overflowIcon("com.apple.MenuBarAgent", 523, 18, top: 1, height: 27)
+    control.identifier = "menu-bar-overflow-indicator"
+    let old = [pill, control, overflowIcon("stats", 420, 120), overflowIcon("A", 514, 26),
+               overflowIcon("stats", 548, 35), overflowIcon("stats", 583, 35),
+               overflowIcon("stats", 618, 35), overflowIcon("stats", 653, 35),
+               overflowIcon("right", 1552, 25)]
+    var new = old
+    for i in 0...3 { new[i].left += 18 }
+    new[4].left = 523
+    new[5].left = 523
+    new[6].left -= 52
+    new[7].left -= 52
+    var pairs = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0.id) })
+    func verify() -> FlexResizeResult {
+        FlexNativeOverflow.verifyGrowth(originalLength: 488, requestedLength: 540,
+            before: before, after: after, othersBefore: old, othersAfter: new, matches: pairs)
+    }
+    #expect(FlexNativeOverflow.hiddenCount(spacer: before, others: old) == 2)
+    #expect(verify() == .applied)
+    new[6].left += 35
+    new[7].left -= 35
+    #expect(verify() == .unsafeOrder)
+    new[6].left -= 35
+    new[7].left += 35
+    new[0].identifier = "another-item"
+    #expect(verify() != .applied)
+    new[0].identifier = pill.identifier
+    new[0].bundleID = "third.party"
+    #expect(verify() != .applied)
+    new[0].bundleID = pill.bundleID
+    pairs.removeValue(forKey: pill.id)
+    #expect(verify() != .applied)
+}
+
+@Test func growingFromArrangeIntoOverflowKeepsTheLiveActivityAndAppOrder() {
+    let before = overflowIcon("own", 1573, 28)
+    let after = overflowIcon("own", 1007, 594)
+    var pill = overflowIcon("com.apple.MenuBarAgent", 631, 51, top: 3, height: 24)
+    pill.identifier = "live-activity-pill-com.apple.accessibility.AXVisualSupportAgent"
+    var mirror = overflowIcon("com.apple.MenuBarAgent", 704, 22)
+    mirror.identifier = "com.apple.menuextra.screen-mirroring"
+    var control = overflowIcon("com.apple.MenuBarAgent", 253, 18, top: 1, height: 27)
+    control.identifier = "menu-bar-overflow-indicator"
+    var old = [pill, mirror, overflowIcon("A", 740, 26), overflowIcon("B", 766, 26),
+               overflowIcon("C", 844, 19), overflowIcon("D", 863, 26), overflowIcon("right", 1601, 25)]
+    var new = old
+    new[0].left = 187
+    new[0].id = UUID()
+    new[1] = control
+    new[2].left = 244
+    new[3].left = 244
+    new[4].left = 278
+    new[5].left = 297
+    var pairs = Dictionary(uniqueKeysWithValues: old.dropFirst(2).map { ($0.id, $0.id) })
+    func verify() -> FlexResizeResult {
+        FlexNativeOverflow.verifyGrowth(originalLength: 24, requestedLength: 590,
+            before: before, after: after, othersBefore: old, othersAfter: new, matches: pairs)
+    }
+    #expect(verify() == .applied)
+    old[1].identifier = "other-control"
+    #expect(verify() != .applied)
+    old[1] = mirror
+    new[0].identifier += "-different"
+    #expect(verify() != .applied)
+    new[0].identifier = pill.identifier
+    new[1].identifier = ""
+    #expect(verify() != .applied)
+    new[1] = control
+    pairs.removeValue(forKey: old[2].id)
+    #expect(verify() != .applied)
+}

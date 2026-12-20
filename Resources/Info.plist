@@ -8,8 +8,8 @@
     <key>CFBundleExecutable</key><string>SpaceBar</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>2.5.1</string>
-    <key>CFBundleVersion</key><string>54</string>
+    <key>CFBundleShortVersionString</key><string>2.5.2</string>
+    <key>CFBundleVersion</key><string>57</string>
     <key>LSMinimumSystemVersion</key><string>27.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

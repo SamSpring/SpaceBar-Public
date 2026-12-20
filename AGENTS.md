@@ -14,8 +14,10 @@ do not install, restart, or change a user's working app as part of preparation.
 Do not expose keys, certificates, credentials, user settings, layouts, private
 recovery records, or unrelated desktop content in source or release assets.
 
-Manual updates must use Sparkle's signed archive verification and normal native
-install/relaunch flow. Automatic checking/downloading/installation stays off.
+Updates must use Sparkle's signed archive verification and normal native
+install/relaunch flow. Public builds check automatically by default, with a
+persistent opt-out in General. Downloading and installation require user action;
+system profiling stays off. Protected development builds keep public checks off.
 Do not interrupt layout operations or discard in-progress changes for an update.
 Publish only after the publisher approves the concrete source/site/binary/feed
 and required signing, notarization, and installation checks have passed.

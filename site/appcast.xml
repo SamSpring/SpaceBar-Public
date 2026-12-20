@@ -3,6 +3,27 @@
     <channel>
         <title>SpaceBar</title>
         <item>
+            <title>2.5.2</title>
+            <pubDate>Sun, 20 Dec 2026 22:34:40 +0200</pubDate>
+            <sparkle:version>57</sparkle:version>
+            <sparkle:shortVersionString>2.5.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>27.0.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"># SpaceBar 2.5.2 — more reliable centering around macOS icons
+
+- Keep the flex spacer centered when Live Activities appear beside macOS’s overflow control.
+- Recover centering from Arrange when Screen Mirroring or several macOS menu bar icons enter overflow together.
+- Keep the previous width when positions cannot be verified, with a clearer message when Center is paused.
+
+Your existing spacers, settings and saved layouts stay in place. Automatic update checks keep your saved choice; downloading and installation still require a click.
+
+Optional layout backup and restore remains **Experimental**. macOS controls icon placement; missing or disabled icons cannot be restored. Overnight sleep/wake and every hardware configuration have not been fully validated.
+
+Apple silicon · macOS 27.0 or later. Copyright © 2026 Samuel Aviv / SamSpring. MIT license.
+</description>
+            <enclosure url="https://github.com/SamSpring/SpaceBar-Public/releases/download/v2.5.2/SpaceBar-2.5.2-arm64.zip" length="5539100" type="application/octet-stream" sparkle:edSignature="SqkmQYRWVAeK6xADCsXUNZ+jMr0Xy+swKnUpiFUdgaiemo6lFyunLktU5Ec+uB9vANRMxP0YcSb8k2Yze3PWCQ==" />
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+        </item>
+        <item>
             <title>2.5.1</title>
             <pubDate>Mon, 14 Dec 2026 19:40:42 +0200</pubDate>
             <sparkle:version>54</sparkle:version>

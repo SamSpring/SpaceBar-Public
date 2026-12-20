@@ -120,3 +120,93 @@ private struct RemovedOverflowFixture {
         before: f.before, after: f.after, othersBefore: f.old, othersAfter: f.new,
         matches: f.matches, invalidatedOverflowObjects: f.invalidated) == .retry)
 }
+
+@Test func multipleNativeMenuExtrasCanEnterOverflowTogether() {
+    var f = RemovedOverflowFixture()
+    for i in 0...1 {
+        f.old[i].bundleID = "com.apple.MenuBarAgent"
+        f.old[i].identifier = "com.apple.menuextra.test-\(i)"
+    }
+    #expect(f.verify(invalidated: []) == .applied)
+    var changed = f
+    changed.old[1].identifier = changed.old[0].identifier
+    #expect(changed.verify(invalidated: []) == .retry)
+    changed = f
+    changed.old[0].bundleID = "third.party"
+    #expect(changed.verify(invalidated: []) == .retry)
+    changed = f
+    changed.new[5].identifier = ""
+    #expect(changed.verify(invalidated: []) == .retry)
+    changed = f
+    changed.new[1].left = 231
+    changed.new[2].left = 205
+    #expect(changed.verify(invalidated: []) == .unsafeOrder)
+    changed = f
+    changed.new[4].left += 10
+    #expect(changed.verify(invalidated: []) == .retry)
+}
+
+@Test func mixedOverflowStillRequiresAppInvalidationAndLeadingGeometry() {
+    var f = RemovedOverflowFixture()
+    f.old[1].bundleID = "com.apple.MenuBarAgent"
+    f.old[1].identifier = "com.apple.menuextra.volume"
+    let proof: Set<UUID> = [f.old[0].id]
+    #expect(f.verify(invalidated: proof) == .applied)
+    #expect(f.verify(invalidated: []) == .retry)
+    f.old[1].left = 1610
+    #expect(f.verify(invalidated: proof) == .retry)
+}
+
+@Test func nativeMenuExtraCanBeRecreatedBehindAnExistingChevron() {
+    var f = RemovedOverflowFixture()
+    f.before = removedIcon("own", 1018, 562)
+    f.old[0].left = 183; f.old[1].left = 186
+    for i in 2...5 { f.old[i].left -= 60 }
+    f.old.append(removedIcon("com.apple.MenuBarAgent", 192, 18,
+        identifier: "menu-bar-overflow-indicator", top: 1, height: 27))
+    for i in 0...2 {
+        f.old[i].bundleID = "com.apple.MenuBarAgent"
+        f.old[i].identifier = "com.apple.menuextra.test-\(i)"
+    }
+    f.new[0].bundleID = f.old[2].bundleID
+    f.new[0].identifier = f.old[2].identifier
+    var pairs = f.matches
+    pairs.removeValue(forKey: f.old[2].id)
+    func verify() -> FlexResizeResult {
+        FlexNativeOverflow.verifyGrowth(originalLength: 558, requestedLength: 596,
+            before: f.before, after: f.after, othersBefore: f.old, othersAfter: f.new, matches: pairs)
+    }
+    #expect(verify() == .applied)
+    f.new[0].identifier = "com.apple.menuextra.different"
+    #expect(verify() == .retry)
+}
+
+@Test func retainedHiddenProxyCanPrecedeAnOmittedSystemItem() {
+    var f = RemovedOverflowFixture()
+    f.old[1].bundleID = "com.apple.MenuBarAgent"
+    f.old[1].identifier = "com.apple.menuextra.test"
+    var pairs = f.matches
+    let retained = removedIcon("A", 171, 26)
+    f.new.append(retained)
+    pairs[f.old[0].id] = retained.id
+    #expect(f.verify(invalidated: [], matches: pairs) == .applied)
+    f.new[6].left = 130
+    #expect(f.verify(invalidated: [], matches: pairs) != .applied)
+}
+
+@Test func namedSystemItemsCanLeaveOnlyTheChevronBehind() {
+    var f = RemovedOverflowFixture()
+    for i in 0...2 {
+        f.old[i].bundleID = "com.apple.MenuBarAgent"
+        f.old[i].identifier = "com.apple.menuextra.test-\(i)"
+    }
+    var pairs = f.matches
+    pairs.removeValue(forKey: f.old[2].id)
+    f.new.removeFirst()
+    // The projected end at 205 lies outside the chevron ending at 198.
+    #expect(f.verify(invalidated: [], matches: pairs) == .retry)
+    f.old[2].width = 19
+    #expect(f.verify(invalidated: [], matches: pairs) == .applied)
+    f.new.removeLast()
+    #expect(f.verify(invalidated: [], matches: pairs) == .retry)
+}

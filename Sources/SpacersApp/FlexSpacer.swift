@@ -438,7 +438,9 @@ final class FlexSpacerCoordinator: NSObject {
                                  verificationReads: verificationReads)
                 recordedResizeFailure = true
             }
-            if result == .retry {
+            if saved.items.first(where: { $0.id == id })?.flex?.isEnabled != true {
+                publish("Couldn’t verify icon positions. Kept \(Int(original)) pt. Try a smaller width or click Center.")
+            } else if result == .retry {
                 retryNotBefore = Date().addingTimeInterval(3)
                 publish("Waiting for macOS to finish updating menu bar positions. Previous width kept; Center will retry automatically.")
             } else {

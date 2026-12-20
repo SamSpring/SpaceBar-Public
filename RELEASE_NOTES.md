@@ -1,3 +1,17 @@
+# SpaceBar 2.5.2 — more reliable centering around macOS icons
+
+- Keep the flex spacer centered when Live Activities appear beside macOS’s overflow control.
+- Recover centering from Arrange when Screen Mirroring or several macOS menu bar icons enter overflow together.
+- Keep the previous width when positions cannot be verified, with a clearer message when Center is paused.
+
+Your existing spacers, settings and saved layouts stay in place. Automatic update checks keep your saved choice; downloading and installation still require a click.
+
+Optional layout backup and restore remains **Experimental**. macOS controls icon placement; missing or disabled icons cannot be restored. Overnight sleep/wake and every hardware configuration have not been fully validated.
+
+Apple silicon · macOS 27.0 or later. Copyright © 2026 Samuel Aviv / SamSpring. MIT license.
+
+---
+
 # SpaceBar 2.5.1 — steadier flex centering
 
 - Keep the flex spacer centered when macOS removes an already-hidden icon from its menu bar overflow area.
